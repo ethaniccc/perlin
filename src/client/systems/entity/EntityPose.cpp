@@ -494,13 +494,14 @@ namespace perlin::entity {
         const bool javaPose =
             !serverPosed && classicRig && !v.fp && anim::ClassicThirdPerson(in.bedrockAnimations);
         if (javaPose && bindGeometry && v.swimAmount < 0.01f && v.lieAmount < 0.01f &&
-            !e.Has(flag::Gliding) && !e.Has(flag::SpinAttack) && !e.sleeping && !e.dying) {
+            !e.Has(flag::Gliding) && !e.Has(flag::SpinAttack) && !e.sleeping) {
             java::PlayerState ps;
             ps.headYaw = math::WrapDegrees(v.headYaw - v.yaw);
             ps.pitch = v.pitch;
             ps.walk = v.limbSwing;
             ps.speed = std::min(v.limbAmount, 1.0f);
-            ps.age = static_cast<float>((v.now - v.born) * 20.0);
+            // A replay counts the arm sway from its own start, so a moment looks the same however it was reached.
+            ps.age = static_cast<float>((in.replay ? v.now : v.now - v.born) * 20.0);
             ps.attack = v.attackTime;
             ps.spearAttack = e.mainHand.ends_with("_spear");
             ps.spearItem = e.mainHand.ends_with("_spear") ? e.mainHand : e.offHand;
