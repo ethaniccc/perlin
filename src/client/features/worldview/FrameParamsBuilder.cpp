@@ -141,7 +141,9 @@ namespace perlin::worldview {
                                                            amount, camera.pitch);
                 }
             }
-            const float pitch = jump_tilt::Angle(options.jumpTilt, bob.oPitch, bob.pitch, alpha);
+            // Java 1.7 view bobbing also tilts the view in a jump.
+            const bool jumpTilt = options.jumpTilt || (viewer.on && !bedrockHands && hand.viewBobbing);
+            const float pitch = jump_tilt::Angle(jumpTilt, bob.oPitch, bob.pitch, alpha);
             jumpMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(pitch), glm::vec3(1, 0, 0));
         }
         const glm::mat4 hurtMatrix =
