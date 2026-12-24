@@ -215,7 +215,7 @@ namespace perlin {
                 blocking && (!in.offhandParity || sameUseHand) &&
                 (is(in.off, "minecraft:shield") == is(offShown, "minecraft:shield"));
             useHeld = in.useHeld && drawable;
-            swordBlocking = in.useHeld && !in.useOff && in.javaEdition && !in.java1122 &&
+            swordBlocking = in.useHeld && !in.useOff && (in.javaEdition || in.swordsBlock) && !in.java1122 &&
                             in.main.name.ends_with("_sword");
             usedTicks = useHeld ? (sameUse ? usedTicks + 1 : 1) : 0;
             blocking = offhand::ShieldBlocking(in.offhandParity || in.java1122, in.sneaking, shield,

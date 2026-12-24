@@ -206,6 +206,8 @@ namespace perlin::replay {
         hand.slot = 0;
         hand.sneaking = player.Has(entity::flag::Sneaking);
         hand.survival = true;
+        // A sword in use is a block. The recording can be of a Java player, which the replay plays as a Bedrock one.
+        hand.swordsBlock = true;
         hand.useHeld = at.useTicks >= 0;
         hand.useOff = hand.useHeld && !usable(player.mainHand) && usable(player.offHand);
         hand.eating = hand.useHeld && ui::IsFood(hand.useOff ? player.offHand : player.mainHand);

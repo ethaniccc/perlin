@@ -131,6 +131,7 @@ namespace perlin::entity {
         float headTickPrev = 0, headTickCur = 0;
         double headTickClock = 0;
         bool classicPose = false;
+        bool swordBlock = false;
         java::PlayerPose classicLimbs;
     };
 

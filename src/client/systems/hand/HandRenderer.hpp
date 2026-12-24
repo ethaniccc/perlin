@@ -49,6 +49,7 @@ namespace perlin {
             bool survival = true;
             bool sneaking = false;
             bool useHeld = false;
+            bool swordsBlock = false;
             bool eating = false;
             int consumeTicks = -1;
             bool useOff = false;

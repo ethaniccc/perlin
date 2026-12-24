@@ -480,6 +480,8 @@ namespace perlin {
             } else if (HeldUpright(item.name)) {
                 if (RotatesAround(item.name))
                     c = c * Rz(180.0f) * T(0.0f, -0.125f, 0.0f);
+                if (raised && item.name.ends_with("_sword"))
+                    c = c * T(0.05f, 0.0f, -0.1f) * Ry(-50.0f) * Rx(-10.0f) * Rz(-60.0f);
                 c = c * T(0.0f, 0.1875f, 0.0f) *
                     glm::scale(glm::mat4(1.0f), glm::vec3(0.625f, -0.625f, 0.625f)) * Rx(-100.0f) * Ry(45.0f);
             } else {

@@ -590,8 +590,9 @@ namespace perlin::entity {
                 }
                 // Only the hand that holds the raised shield uses shield_blocking; with a shield in
                 // both hands the main hand is the one in use.
-                const bool raised = v.blockingShield && name == "minecraft:shield" &&
-                                    (main || e.mainHand != "minecraft:shield");
+                const bool raised = (v.blockingShield && name == "minecraft:shield" &&
+                                     (main || e.mainHand != "minecraft:shield")) ||
+                                    (v.swordBlock && main);
                 glm::mat4 grip = model * arm;
                 if (builtinPlayer && !e.javaEdition && main && name == "minecraft:heavy_core" &&
                     (left ? v.hasItemL : v.hasItemR)) {

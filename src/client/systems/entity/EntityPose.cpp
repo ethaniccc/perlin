@@ -490,7 +490,7 @@ namespace perlin::entity {
         if (!v.fp && e.isPlayer && e.emote.id != emotes::Id::None && !e.dying && !e.sleeping)
             gesture = emotes::Sample(e.emote, SimClock::Now());
 
-        bool classicPosed = false;
+        bool classicPosed = false, swordBlock = false;
         const bool javaPose =
             !serverPosed && classicRig && !v.fp && anim::ClassicThirdPerson(in.bedrockAnimations);
         if (javaPose && bindGeometry && v.swimAmount < 0.01f && v.lieAmount < 0.01f &&
@@ -573,6 +573,8 @@ namespace perlin::entity {
                     return ArmPose::Block;
                 if (!host.using_ || (host.offhandParity && e.isSelf ? offhand != host.useOffhand : offhand))
                     return ArmPose::Item;
+                if (item.ends_with("_sword") && !host.useOffhand)
+                    return ArmPose::SwordBlock;
                 if (item == "minecraft:bow")
                     return ArmPose::Bow;
                 if (item == "minecraft:crossbow")
@@ -605,6 +607,7 @@ namespace perlin::entity {
                 gesture.Blend(jp.rightArm.rotation, jp.leftArm.rotation, jp.head.rotation, jp.body.rotation,
                               jp.rightLeg.rotation, jp.leftLeg.rotation, glm::radians(1.f));
             v.classicLimbs = jp;
+            swordBlock = ps.right == java::ArmPose::SwordBlock || ps.left == java::ArmPose::SwordBlock;
             const attachable::BoneXform root = pose.count("root") ? pose["root"] : attachable::BoneXform{};
             attachable::Pose posed = pose;
             if (java::ApplyPlayerPose(jp, bindGeometry, posed)) {
@@ -616,6 +619,7 @@ namespace perlin::entity {
             }
         }
         v.classicPose = classicPosed;
+        v.swordBlock = classicPosed && swordBlock;
         if (!classicPosed && javaPose && e.Has(flag::Riding) && v.swimAmount < 0.01f && v.lieAmount < 0.01f) {
 
             pose["rightleg"].rotation = {-81.0f, 18.0f, 0.0f};

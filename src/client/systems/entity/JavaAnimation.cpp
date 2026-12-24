@@ -57,6 +57,11 @@ namespace perlin::entity::java {
                     a.rotation.y += std::clamp(p.head.rotation.y, -pi / 6, pi / 6);
                 }
                 break;
+            case ArmPose::SwordBlock:
+                // Java 1.7 leaves the blocking arm straight ahead; 1.8.9 turned it inwards.
+                a.rotation.x = a.rotation.x * 0.5f - 0.9424779f;
+                a.rotation.y = 0;
+                break;
             case ArmPose::Trident:
                 a.rotation.x = a.rotation.x * 0.5f - pi;
                 a.rotation.y = 0;

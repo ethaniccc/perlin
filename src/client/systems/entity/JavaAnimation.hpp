@@ -181,6 +181,7 @@ namespace perlin::entity::java {
         Empty,
         Item,
         Block,
+        SwordBlock,
         Bow,
         Trident,
         CrossbowCharge,
