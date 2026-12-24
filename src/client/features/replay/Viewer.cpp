@@ -258,7 +258,7 @@ namespace perlin::replay {
 
     void Viewer::Place(std::vector<entity::Entity>& entities, double timeMs) {
 #ifdef __EMSCRIPTEN__
-        // Each entity is its runtime id, x, y, z, yaw, head yaw, pitch, opacity, and 0 when its name is hidden. An opacity below 1 is a see-through copy of the entity, and leaves the entity itself where it is.
+        // Each entity is its runtime id, x, y, z, yaw, head yaw, pitch, opacity, and 0 when its name is hidden. An opacity below 1 is a see-through copy of the entity, and leaves the entity itself where it is. A copy with 2 in the last place is orange.
         constexpr size_t kFields = 9;
         places.resize(kFields * 256);
         const auto count = static_cast<size_t>(perlin_js_viewer_places(timeMs, places.data(), static_cast<int>(places.size())));
@@ -274,6 +274,8 @@ namespace perlin::replay {
                 // The renderer keeps the steps and the pose of each entity by its id.
                 e->runtimeId |= entity::EntityRenderer::kCopyId;
                 e->opacity = static_cast<float>(p[7]);
+                if (p[8] == 2)
+                    e->copyColor = {1.0f, 0.62f, 0.3f};
             }
             e->pos = e->prevPos = {p[1], p[2], p[3]};
             e->yaw = e->prevYaw = static_cast<float>(p[4]);

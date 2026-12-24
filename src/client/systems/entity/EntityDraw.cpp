@@ -178,9 +178,8 @@ namespace perlin::entity {
             model = glm::scale(model, glm::vec3(scale / 16.0f) * v.axisScale);
             light = glm::vec3(1.0f);
         }
-        // Blue, so that a see-through copy is not taken for the player.
         if (e.opacity < 1.0f)
-            light *= glm::vec3(0.62f, 0.86f, 1.0f);
+            light *= e.copyColor;
         const float hurt = in.HurtTint(v.hurtTimer);
         // Java 1.7 has one hurt colour for every player, whatever the resource pack asks for.
         static constexpr float kJavaHurtColor[4] = {1.0f, 0.0f, 0.0f, 0.4f};

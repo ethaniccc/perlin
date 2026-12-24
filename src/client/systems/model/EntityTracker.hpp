@@ -257,6 +257,8 @@ namespace perlin::entity {
         float scale = 1.0f;
         // Below 1 for a see-through copy, which has no shadow and no name.
         float opacity = 1.0f;
+        // Of a see-through copy, so that it is not taken for the player.
+        glm::vec3 copyColor{0.62f, 0.86f, 1.0f};
 
         // Metadata may update one dimension independently. Negative means absent.
         float boxWidth = -1.0f, boxHeight = -1.0f;
