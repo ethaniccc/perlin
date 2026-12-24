@@ -491,8 +491,9 @@ namespace perlin::entity {
             gesture = emotes::Sample(e.emote, SimClock::Now());
 
         bool classicPosed = false, swordBlock = false;
-        const bool javaPose =
-            !serverPosed && classicRig && !v.fp && anim::ClassicThirdPerson(in.bedrockAnimations);
+        // A replay moves every player as Java did, also one with a character creator or custom model.
+        const bool javaPose = !serverPosed && (classicRig || (in.replay && e.isPlayer)) && !v.fp &&
+                              anim::ClassicThirdPerson(in.bedrockAnimations);
         if (javaPose && bindGeometry && v.swimAmount < 0.01f && v.lieAmount < 0.01f &&
             !e.Has(flag::Gliding) && !e.Has(flag::SpinAttack) && !e.sleeping) {
             java::PlayerState ps;
