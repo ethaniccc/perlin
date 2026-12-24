@@ -60,6 +60,9 @@ namespace perlin::entity {
     using molang::Value;
 
     namespace {
+        // How closely the times of a replay's frames add up to a tick.
+        constexpr double kTickSlack = 1e-4;
+
         constexpr int kDeathPoofEvent = 2007;
     }
     void EntityRenderer::View::ServerController::Transition(std::shared_ptr<const ServerAnimation> next,
@@ -97,13 +100,16 @@ namespace perlin::entity {
     void EntityRenderer::TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, bool classic) {
         v.body.classic = classic;
         v.body.turnsBack = e.javaEdition;
+        // Java 1.7 turns the body to the look while the arm swings in this tick.
+        const hand::Swing& swing = v.remotePlayerSwing;
+        const bool swinging = classic && !e.isSelf ? swing.swinging && swing.time >= 0 && swing.time + 1 < swing.duration : v.attackTime > 0.0f;
         if (v.fp && v.bodyTickAt == v.now)
             return;
         if (v.bodyTickAt >= 0.0 && v.now - v.bodyTickAt > 0.5)
             v.body.Reset(v.pos.x, v.pos.z, v.headYaw);
         v.bodyTickAt = v.now;
         float body =
-            v.body.Frame(v.pos.x, v.pos.z, v.headYaw, dt, v.attackTime > 0.0f, e.Has(flag::Riding), v.yaw);
+            v.body.Frame(v.pos.x, v.pos.z, v.headYaw, dt, swinging, e.Has(flag::Riding), v.yaw);
         if (!e.Has(flag::Riding)) {
             // the body is ticked at 20 Hz but the head follows every frame: during a fast spin the sampled body
             // can trail far past the per-tick limit and then snap back, so the drawn body keeps that limit too
@@ -116,6 +122,11 @@ namespace perlin::entity {
         v.yawSpeed = math::WrapDegrees(v.yaw - prevYaw) / std::max(dt, 0.001f);
     }
 
+    float EntityRenderer::ViewSwing(uint64_t id) const {
+        const auto it = views.find(id);
+        return it != views.end() ? it->second->attackTime : 0.0f;
+    }
+
     void EntityRenderer::Track(const Entity& e, View& v, const FrameIn& in) {
         if (AdvanceView(e, v, in) && particleRequests.size() < 256)
             particleRequests.push_back({{}, v.pos + glm::dvec3(0.0, 0.5, 0.0), {}, kDeathPoofEvent});
@@ -124,7 +135,7 @@ namespace perlin::entity {
     // Isolated to one view. Effects, input callbacks and draws stay in actor order.
     bool EntityRenderer::AdvanceView(const Entity& e, View& v, const FrameIn& in) {
         // A jump advances the views up to a moment inside the frame, so a replay counts from there.
-        const float dt = std::clamp(in.replay && v.init ? static_cast<float>(in.time - v.now) : in.dt, in.replay ? 0.0f : 0.001f, 0.25f);
+        const float dt = std::clamp(!in.replay ? in.dt : v.init ? static_cast<float>(in.time - v.now) : 0.0f, in.replay ? 0.0f : 0.001f, 0.25f);
         v.dt = dt;
         if (v.init && (in.time < v.now || in.time - v.now > 0.25)) {
             v.init = false;
@@ -149,7 +160,10 @@ namespace perlin::entity {
             if (in.replay) {
                 v.attackTime = v.hurtTimer = 0.0f;
                 v.limbSpd = v.limbSpdPrev = v.limbPos = v.limbPosPrev = 0.0f;
-                v.limbAcc = 0.0;
+                // The ticks of a view are those of the replay, at each 50 ms of it.
+                v.limbAcc = std::max(0.0, std::fmod(in.time + kTickSlack, 0.05) - kTickSlack);
+                v.body.Reset(e.pos.x, e.pos.z, e.headYaw);
+                v.body.remainder = v.limbAcc;
             }
             v.glideTime = 0.0f;
             v.glideVelocity = glm::vec3(0);
@@ -241,6 +255,30 @@ namespace perlin::entity {
         const bool rider = e.Has(flag::Riding) || e.vehicleUid != 0;
         const bool nativeBody = nativeBedrockPlayer && !rider;
         const float facing = v.yaw;
+        const bool remotePlayer = e.isPlayer && !e.isSelf;
+        // Java 1.7 counts the swing of every entity in ticks.
+        const bool countsSwing = !e.isSelf && (classic || e.isPlayer);
+        const bool newSwing = e.swingSerial != v.swingSerial;
+        const bool bedrockSwing = in.bedrockAnimations && !e.javaEdition;
+        const auto swingTicks = [&](bool offhand) {
+            const auto now = SimClock::Now();
+            // EntityLivingBase.getArmSwingAnimationEnd of 1.7, which knows haste and mining fatigue.
+            if (!bedrockSwing)
+                return classic ? hand::SwingTicks(6, e.swingHaste.AmplifierAt(now), e.swingFatigue.AmplifierAt(now)) : 6;
+            const int fast = std::max(e.swingHaste.AmplifierAt(now), e.swingConduit.AmplifierAt(now));
+            return hand::ModifiedSwingTicks(perlin::bedrock::BaseSwingTicks(offhand ? e.offHand : e.mainHand),
+                                            fast, e.swingFatigue.AmplifierAt(now));
+        };
+        if (countsSwing && newSwing) {
+            bool offhand = false;
+            if (bedrockSwing) {
+                offhand = e.swingOffhand.value_or(in.bedrockOffhandParity &&
+                                                  (e.mainHand.empty() || e.mainHand == "minecraft:air") &&
+                                                  perlin::bedrock::FindSpear(e.offHand));
+            }
+            v.remotePlayerSwing.duration = swingTicks(v.remotePlayerSwing.offhand);
+            v.remotePlayerSwing.Start(offhand);
+        }
         if (e.isPlayer && !nativeBedrockPlayer)
             TickPlayerBody(e, v, dt, prevYaw, classic);
 
@@ -262,27 +300,16 @@ namespace perlin::entity {
         } else {
             v.glideVelocity = glm::vec3(0);
         }
-        const bool remotePlayer = e.isPlayer && !e.isSelf;
-        const bool newSwing = e.swingSerial != v.swingSerial;
-        const bool bedrockSwing = in.bedrockAnimations && !e.javaEdition;
-        const auto swingTicks = [&](bool offhand) {
-            if (!bedrockSwing)
-                return 6;
-            const auto now = SimClock::Now();
-            const int fast = std::max(e.swingHaste.AmplifierAt(now), e.swingConduit.AmplifierAt(now));
-            return hand::ModifiedSwingTicks(perlin::bedrock::BaseSwingTicks(offhand ? e.offHand : e.mainHand),
-                                            fast, e.swingFatigue.AmplifierAt(now));
+        const bool tickedHurt = in.replay && classic;
+        const auto takeHurt = [&] {
+            if (e.hurtSerial == v.hurtSerial)
+                return;
+            v.hurtSerial = e.hurtSerial;
+            v.hurtTimer = 0.5f;
+            // Java 1.7 kicks the legs out when a hit lands.
+            if (classic && e.isPlayer)
+                v.limbSpd = 1.5f;
         };
-        if (remotePlayer && newSwing) {
-            bool offhand = false;
-            if (bedrockSwing) {
-                offhand = e.swingOffhand.value_or(in.bedrockOffhandParity &&
-                                                  (e.mainHand.empty() || e.mainHand == "minecraft:air") &&
-                                                  perlin::bedrock::FindSpear(e.offHand));
-                v.remotePlayerSwing.duration = swingTicks(v.remotePlayerSwing.offhand);
-            }
-            v.remotePlayerSwing.Start(offhand);
-        }
         {
             if (!v.limbInit) {
                 v.limbInit = true;
@@ -294,12 +321,17 @@ namespace perlin::entity {
             }
             v.limbAcc += dt;
             int ticks = 0;
-            while (v.limbAcc >= 0.05 && ticks < 8) {
-                v.limbAcc -= 0.05;
+            while (v.limbAcc >= 0.05 - kTickSlack && ticks < 8) {
+                v.limbAcc = std::max(0.0, v.limbAcc - 0.05);
                 ticks++;
+                // A replay takes in a hit at a tick, as Java 1.7 does.
+                if (tickedHurt) {
+                    v.hurtTimer = v.hurtTimer > 0.05f + 0.001f ? v.hurtTimer - 0.05f : 0.0f;
+                    takeHurt();
+                }
                 if (bedrockPlayer)
                     v.swimBlend.Tick(e);
-                if (remotePlayer)
+                if (countsSwing)
                     v.remotePlayerSwing.Tick(swingTicks(v.remotePlayerSwing.offhand));
                 v.tickPosPrev = v.tickPos;
                 v.tickPos = v.pos;
@@ -417,20 +449,16 @@ namespace perlin::entity {
             v.attackTime = static_cast<float>(std::atof(forced));
         else if (e.isSelf && in.ownAttackTime >= 0.0f)
             v.attackTime = in.ownAttackTime;
-        else if (remotePlayer && in.bedrockAnimations && !anim::ClassicThirdPerson(in.bedrockAnimations))
+        else if (countsSwing && (classic || (remotePlayer && in.bedrockAnimations)))
             v.attackTime = v.remotePlayerSwing.Progress(static_cast<float>(v.limbAcc / 0.05));
         else if (v.attackTime > 0) {
             const float seconds = 6.0f / 20.0f;
             v.attackTime = v.attackTime + dt / seconds >= 1.0f ? 0.0f : v.attackTime + dt / seconds;
         }
-        if (e.hurtSerial != v.hurtSerial) {
-            v.hurtSerial = e.hurtSerial;
-            v.hurtTimer = 0.5f;
-            // Java 1.7 kicks the legs out when a hit lands.
-            if (classic && e.isPlayer)
-                v.limbSpd = 1.5f;
+        if (!tickedHurt) {
+            takeHurt();
+            v.hurtTimer = std::max(0.0f, v.hurtTimer - dt);
         }
-        v.hurtTimer = std::max(0.0f, v.hurtTimer - dt);
         bool deathPoof = false;
         if (e.dying) {
             const bool fallen = v.deathTime >= 1.0f;

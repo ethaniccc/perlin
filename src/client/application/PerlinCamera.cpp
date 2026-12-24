@@ -311,23 +311,20 @@ namespace perlin {
                 lastHurtSerial = source.serial;
             }
             const auto bearing = [&] {
-                // Java 1.7 never learns where a hit came from and always rolls the view the same way.
-                if (replay::TheViewer().on && anim::ClassicFirstPerson(options.bedrockAnimations))
-                    return 0.0f;
                 if (!source.known)
                     return static_cast<float>(std::rand() % 2) * 180.0f;
                 const float javaYaw = camera.yaw - 90.0f;
                 return static_cast<float>(std::atan2(source.dz, source.dx) * 57.29577951308232) - javaYaw;
             };
-            replay::Viewer& viewer = replay::TheViewer();
-            if (viewer.TakeTiltEnd())
+            const replay::Viewer& viewer = replay::TheViewer();
+            if (viewer.on) {
+                // The tilt of a replay is made anew in each frame from the ticks since the hit, so it is the same however the replay got here. Java 1.7 never learns where a hit came from and always rolls the view the same way.
                 damage = DamageEffect();
-            for (int i = std::exchange(viewer.unseenTicks, 0); i > 0; --i)
-                damage.Tick();
-            if (viewer.TakeHurt()) {
-                damage.Hurt(bearing());
-                for (int i = std::exchange(viewer.hurtTicks, 0); i > 0; --i)
-                    damage.Tick();
+                if (viewer.sinceHurt >= 0) {
+                    damage.Hurt(0.0f);
+                    for (int i = 0; i < viewer.sinceHurt; ++i)
+                        damage.Tick();
+                }
             } else if (hurts != lastHurtCount) {
                 lastHurtCount = hurts;
                 lastHurtSerial = source.serial;

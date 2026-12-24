@@ -93,11 +93,15 @@ namespace perlin::entity::java {
         }
         float Frame(double x, double z, float head, double dt, bool swinging, bool riding, float facing) {
 
-            if (!init || (x - lastX) * (x - lastX) + (z - lastZ) * (z - lastZ) > 64.0)
+            if (!init || (x - lastX) * (x - lastX) + (z - lastZ) * (z - lastZ) > 64.0) {
+                // A teleport leaves the ticks where they are.
+                const double since = init ? remainder : 0.0;
                 Reset(x, z, head);
+                remainder = since;
+            }
             remainder += dt;
             int ticks = 0;
-            while (remainder + 1e-10 >= 0.05 && ticks < 8) {
+            while (remainder + 1e-4 >= 0.05 && ticks < 8) {
                 remainder = std::max(0.0, remainder - 0.05);
                 const double f = dt > 0 ? std::clamp(1.0 - remainder / dt, 0.0, 1.0) : 1.0;
                 const double tx = lastX + (x - lastX) * f, tz = lastZ + (z - lastZ) * f;

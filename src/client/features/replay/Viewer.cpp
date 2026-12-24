@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <string_view>
@@ -34,7 +35,7 @@ EM_JS(int, perlin_js_viewer_eyes, (double timeMs, double* out), {
     var eyes = Module['viewerEyes'] ? Module['viewerEyes'](timeMs) : null;
     if (!eyes) return 0;
     var i = out >>> 3;
-    for (var n = 0; n < 6; ++n) HEAPF64[i + n] = eyes[n];
+    for (var n = 0; n < 9; ++n) HEAPF64[i + n] = eyes[n];
     return 1;
 });
 EM_JS(int, perlin_js_viewer_places, (double timeMs, double* out, int most), {
@@ -82,16 +83,13 @@ namespace perlin::replay {
 #endif
     }
 
-    // Where the eyes of the watched player are at a moment of the replay, how they look, and how many ticks that player has used the held item, or -1. False when the page does not know it.
-    static bool AskPageForEyes(double timeMs, glm::dvec3& eye, float& yaw, float& pitch, double& useTicks) {
+    // How the watched player looks and what their hand does at a moment of the replay. False when the page does not know it.
+    bool Viewer::AskPageForEyes(double timeMs, Eyes& out) {
 #ifdef __EMSCRIPTEN__
-        double raw[6];
+        double raw[9];
         if (!perlin_js_viewer_eyes(timeMs, raw))
             return false;
-        eye = {raw[0], raw[1], raw[2]};
-        yaw = static_cast<float>(raw[3]);
-        pitch = static_cast<float>(raw[4]);
-        useTicks = raw[5];
+        out = {static_cast<float>(raw[3]), static_cast<float>(raw[4]), raw[5], static_cast<int>(raw[6]), static_cast<int>(raw[7]), static_cast<int>(raw[8])};
         return true;
 #else
         return false;
@@ -118,71 +116,89 @@ namespace perlin::replay {
 
     void Viewer::Follow(GameSession* session, bool jumped) {
         const auto wanted = static_cast<uint64_t>(view.watched);
-        jumped |= std::exchange(gap, false);
+        sinceHurt = -1;
         if (!wanted || !session || !session->Entities().Find(wanted, player)) {
-            tiltEnds |= player.runtimeId != 0;
             player.runtimeId = 0;
-            spawn = 0;
-            unseen.clear();
+            followed = 0;
             return;
         }
-        std::erase_if(unseen, [&](const Moment& at) {
-            return at.player.runtimeId != player.runtimeId || at.player.spawnSerial != player.spawnSerial;
-        });
-        if (jumped || spawn != player.spawnSerial) {
-            const entity::Entity& first = unseen.empty() ? player : unseen.front().player;
+        const Seen& of = seen[wanted];
+        if (jumped || followed != wanted || spawn != player.spawnSerial) {
+            followed = wanted;
             spawn = player.spawnSerial;
-            swings = first.swingSerial;
-            hurts = first.hurtSerial;
-            hurt = moved = false;
-            handIsOld = tiltEnds = true;
-            bob = {};
+            handIsOld = true;
         }
-        if (std::exchange(fresh, false) && !unseen.empty()) {
-            unseenTicks = static_cast<int>(unseen.size()) - 1;
-            for (size_t i = 0; i < unseen.size(); ++i) {
-                if (unseen[i].player.hurtSerial == hurts)
-                    continue;
-                hurts = unseen[i].player.hurtSerial;
-                hurt = true;
-                hurtTicks = unseenTicks - static_cast<int>(i);
-            }
-        }
-        if (player.hurtSerial != hurts) {
-            hurts = player.hurtSerial;
-            hurt = true;
-            hurtTicks = 0;
-        }
+        // Java 1.7 draws the walk of the camera one tick ahead: EntityRenderer.setupViewBobbing.
+        bob = of.bob;
+        bob.walkDistO = of.bob.walkDist;
+        bob.walkDist += of.bob.walkDist - of.bob.walkDistO;
+        for (size_t i = 1; i < of.past.size(); ++i)
+            if (of.past[i].player.hurtSerial != of.past[i - 1].player.hurtSerial)
+                sinceHurt = static_cast<int>(of.past.size() - 1 - i);
     }
 
-    void Viewer::PlayUnseen(GameSession& session, entity::EntityRenderer& renderer, bool bedrockAnimations, double timeMs) {
-        if (timeMs - playedMs > 2.0 * ReplayTickClock::tickMs) {
-            gap = particlesEnd = true;
-            unseen.clear();
-            unseenParticles.clear();
-            // Those of the part that is left out.
+    void Viewer::PlayTick(GameSession& session, entity::EntityRenderer& renderer, bool bedrockAnimations, double timeMs, double jumpTo) {
+        // The ticks of the hand that are kept: longer than a swing and a change of the item.
+        constexpr size_t kPast = 20;
+        const bool jumping = jumpTo < 1e12, inWindow = !jumping || timeMs >= jumpTo - kUnseenMs;
+        if (!jumping) {
+            ++ticks;
+        } else if (!inWindow) {
             session.TakeParticles();
+        } else {
+            if (timeMs - playedMs > 2.0 * ReplayTickClock::tickMs) {
+                particlesEnd = true;
+                unseenParticles.clear();
+            }
+            unseenParticles.push_back(session.TakeParticles());
+            playedMs = timeMs;
         }
-        unseenParticles.push_back(session.TakeParticles());
-        playedMs = timeMs;
-        fresh = true;
-        session.Entities().Snapshot(unseenEntities);
-        renderer.ResolveSeats(unseenEntities, bedrockAnimations);
-        Place(unseenEntities, timeMs);
+        // The replay started again.
+        if (timeMs <= tickMs)
+            seen.clear();
+        tickMs = timeMs;
+        session.Entities().Snapshot(tickEntities);
+        renderer.ResolveSeats(tickEntities, bedrockAnimations);
+        Place(tickEntities, timeMs);
         entity::EntityRenderer::FrameIn in;
         in.replay = true;
         in.time = timeMs / 1000.0;
         in.partialTick = 0.0f;
         in.bedrockAnimations = bedrockAnimations;
         in.bedrockOffhandParity = session.BedrockOffhandParity();
-        renderer.AdvanceViews(unseenEntities, in);
-        Moment at;
-        if (view.watched > 0 && session.Entities().Find(static_cast<uint64_t>(view.watched), at.player) && AskPageForEyes(timeMs, at.eye, at.yaw, at.pitch, at.useTicks))
-            unseen.push_back(std::move(at));
+        renderer.AdvanceViews(tickEntities, in, !jumping);
+        for (const entity::Entity& e : tickEntities) {
+            if (!e.isPlayer || e.opacity < 1.0f)
+                continue;
+            Seen& of = seen[e.runtimeId];
+            const glm::dvec3 step = of.moved ? e.pos - of.at : glm::dvec3(0.0);
+            const double distance = std::hypot(step.x, step.z);
+            of.at = e.pos;
+            of.moved = true;
+            // A longer step is a teleport. The server's word for the ground is late for the watched player's own positions, so a level step stands for it. Java 1.7 tilts the view by the motion that is left after gravity and air drag.
+            if (distance < 8.0)
+                of.bob.Tick(distance, distance * 0.546, std::abs(step.y) < 0.001, e.Has(entity::flag::Swimming), (step.y - 0.08) * 0.98, e.Has(entity::flag::Sneaking));
+            if (!inWindow)
+                continue;
+            if (!of.past.empty() && (timeMs - of.past.back().ms > 2.0 * ReplayTickClock::tickMs || of.past.back().player.spawnSerial != e.spawnSerial))
+                of.past.clear();
+            of.past.push_back({timeMs, e});
+            if (of.past.size() > kPast)
+                of.past.pop_front();
+        }
     }
 
-    void Viewer::Hold(HandRenderer::TickIn& hand, const Moment& at) {
-        const entity::Entity& player = at.player;
+    int Viewer::TakeTicks() {
+        // More than this after a slow frame is not worth ticking.
+        return std::min(std::exchange(ticks, 0), 20);
+    }
+
+    bool Viewer::HandIsOld() const {
+        const auto of = seen.find(followed);
+        return !seeking && (handIsOld || (of != seen.end() && !of->second.past.empty() && of->second.past.back().ms != handMs));
+    }
+
+    void Viewer::Hold(HandRenderer::TickIn& hand, const entity::Entity& player, const Eyes& eyes) {
         const auto item = [](const std::string& name, int aux, const std::string& head, const CrossbowState& crossbow, bool enchanted, int64_t color) {
             ui::HudItem out;
             out.name = name;
@@ -199,60 +215,53 @@ namespace perlin::replay {
             static constexpr std::string_view kUsable[] = {"minecraft:bow", "minecraft:crossbow", "minecraft:trident", "minecraft:shield", "minecraft:spyglass", "minecraft:goat_horn", "minecraft:brush"};
             return ui::IsFood(name) || name.ends_with("_spear") || std::ranges::find(kUsable, name) != std::end(kUsable);
         };
-        hand.yaw = at.yaw;
-        hand.pitch = at.pitch;
+        hand.yaw = eyes.yaw;
+        hand.pitch = eyes.pitch;
         hand.main = item(player.mainHand, player.mainHandAux, player.mainHandHeadTexture, player.mainHandCrossbow, player.mainHandEnchanted, player.mainHandColor);
         hand.off = item(player.offHand, player.offHandAux, player.offHandHeadTexture, player.offHandCrossbow, player.offHandEnchanted, player.offHandColor);
-        hand.slot = 0;
+        hand.slot = eyes.slot;
+        hand.classicEquip = true;
+        // Stacks of the same item and metadata look the same, until the server changes one of them by itself.
+        hand.look = (std::hash<std::string>{}(player.mainHand) * 31 + static_cast<uint64_t>(player.mainHandAux)) * 31 + static_cast<uint64_t>(eyes.renewed);
         hand.sneaking = player.Has(entity::flag::Sneaking);
         hand.survival = true;
         // A sword in use is a block. The recording can be of a Java player, which the replay plays as a Bedrock one.
         hand.swordsBlock = true;
-        hand.useHeld = at.useTicks >= 0;
+        hand.useHeld = eyes.useTicks >= 0;
+        hand.useTicks = hand.useHeld ? static_cast<int>(eyes.useTicks) : -1;
         hand.useOff = hand.useHeld && !usable(player.mainHand) && usable(player.offHand);
         hand.eating = hand.useHeld && ui::IsFood(hand.useOff ? player.offHand : player.mainHand);
-        hand.consumeTicks = hand.eating ? static_cast<int>(at.useTicks) : -1;
+        hand.consumeTicks = hand.eating ? static_cast<int>(eyes.useTicks) : -1;
     }
 
-    void Viewer::Step(HandRenderer::TickIn& hand, HandRenderer& renderer, const HandSettings& settings, const Moment& at) {
-        Hold(hand, at);
-        if (at.player.swingSerial != swings) {
-            if (at.player.swingOffhand.value_or(false))
-                renderer.SwingOffhand();
-            else
-                renderer.Swing(settings);
-        }
-        swings = at.player.swingSerial;
-
-        const glm::dvec3 step = moved ? at.eye - lastEye : glm::dvec3(0.0);
-        const double distance = std::hypot(step.x, step.z);
-        lastEye = at.eye;
-        moved = true;
-        // A longer step is a teleport.
-        if (distance < 8.0)
-            bob.Tick(distance, distance * 0.546, at.player.onGround, at.player.Has(entity::flag::Swimming), step.y, hand.sneaking);
-    }
-
-    void Viewer::Tick(HandRenderer::TickIn& hand, HandRenderer& renderer, const HandSettings& settings, const glm::dvec3& eye) {
-        std::vector<Moment> moments = std::exchange(unseen, {});
-        if (moments.empty())
-            moments.push_back({player, eye, view.useTicks, hand.yaw, hand.pitch});
-        if (std::exchange(handIsOld, false)) {
-            // Long enough for a swing or a change of the item to end, and then the use that goes on now.
-            Hold(hand, moments.front());
-            HandRenderer::TickIn rest = hand;
-            rest.useHeld = rest.useOff = rest.eating = false;
-            rest.consumeTicks = -1;
-            for (int i = 0; i < 12; ++i)
-                renderer.Tick(rest, settings);
-            for (int i = 1; i < std::min(moments.front().useTicks, 40.0); ++i)
-                renderer.Tick(hand, settings);
-        }
-        for (size_t i = 0; i < moments.size(); ++i) {
-            // The caller ticks the last one.
-            if (i > 0)
-                renderer.Tick(hand, settings);
-            Step(hand, renderer, settings, moments[i]);
+    void Viewer::Tick(HandRenderer::TickIn& hand, HandRenderer& renderer, const HandSettings& settings) {
+        const auto of = seen.find(followed);
+        if (of == seen.end())
+            return;
+        const std::deque<Past>& past = of->second.past;
+        // A hand that has ticks from after this moment, or misses some from before it, starts again.
+        bool first = std::exchange(handIsOld, false) || (!past.empty() && (past.back().ms < handMs || past.front().ms > handMs + 2.0 * ReplayTickClock::tickMs));
+        if (first)
+            handMs = -1;
+        for (const Past& at : past) {
+            Eyes eyes;
+            if (at.ms <= handMs || !AskPageForEyes(at.ms, eyes))
+                continue;
+            handMs = at.ms;
+            if (std::exchange(first, false)) {
+                // Long enough for the hand to come up with the item that it has first.
+                Hold(hand, at.player, eyes);
+                HandRenderer::TickIn rest = hand;
+                rest.useHeld = rest.useOff = rest.eating = false;
+                rest.consumeTicks = rest.useTicks = -1;
+                for (int i = 0; i < 12; ++i)
+                    renderer.Tick(rest, settings);
+                resets = eyes.resets;
+            }
+            Hold(hand, at.player, eyes);
+            hand.equipReset = eyes.resets > std::exchange(resets, eyes.resets);
+            renderer.Tick(hand, settings);
+            hand.equipReset = false;
         }
     }
 
@@ -402,20 +411,12 @@ namespace perlin::replay {
             options.maxFps = static_cast<int>(value);
     }
 
-    bool Viewer::TakeHurt() {
-        return std::exchange(hurt, false);
-    }
-
     bool Viewer::TakeParticleEnd() {
         return std::exchange(particlesEnd, false);
     }
 
     std::vector<std::vector<session::ParticleEvent>> Viewer::TakeUnseenParticles() {
         return std::exchange(unseenParticles, {});
-    }
-
-    bool Viewer::TakeTiltEnd() {
-        return std::exchange(tiltEnds, false);
     }
 
     namespace {

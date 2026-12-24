@@ -127,7 +127,7 @@ namespace perlin::worldview {
         }
         entity::EntityRenderer::FrameIn ein = BuildEntityFrameIn(f, firstPerson);
         // The body of the watched player goes on unseen, for when the camera leaves its eyes.
-        entityRenderer.AdvanceViews(watched, ein);
+        entityRenderer.AdvanceViews(watched, ein, false);
         AttachBlockCracks(f, ein);
         AttachEntityLighting(f, entityLevel, ein);
         TickParticles(f, entityLevel, ein, entities);

@@ -5,9 +5,11 @@
 #include "client/systems/multiplayer/session/Views.hpp"
 
 #include <cstdint>
+#include <deque>
 #include <glm/glm.hpp>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace perlin {
@@ -46,13 +48,15 @@ namespace perlin::replay {
         // How far behind it stood in the last frame.
         double stood = 0;
         double frameSeconds = 0;
-        // How much of the replay before the moment of a jump is played without drawing it. That is long enough for the poses there to be the same as after playing from the start.
+        // How much of the replay before the moment of a jump the particles and the hand are made from. The poses of entities come from the whole replay.
         static constexpr double kUnseenMs = 2000.0;
-        // The moment of the replay up to which the poses are.
+        // The moment of the replay up to which it has been drawn or its particles are.
         double playedMs = -1e9;
         bool seeking = false;
-        // For the tilt of the camera after a hit: the ticks that a jump played, and those since the last hit in them.
-        int unseenTicks = 0, hurtTicks = 0;
+        // The ticks of the replay since a hit on the watched player, for the tilt of the camera, or -1.
+        int sinceHurt = -1;
+        // How far the replay is from its last tick to the next one, from 0 to 1.
+        float partial = 0;
         bool nametags = true, hitboxes = false, swingInUse = false;
 
         // What the game shows a player of their own state: the hearts, the hunger, the hotbar and so on. Items have their Bedrock names, and colour is -1 for an item without one of its own.
@@ -104,16 +108,14 @@ namespace perlin::replay {
         }
         // jumped is true when the replay went on from another moment.
         void Follow(GameSession* session, bool jumped);
-        // Plays one tick before the moment of a jump without drawing it.
-        void PlayUnseen(GameSession& session, entity::EntityRenderer& renderer, bool bedrockAnimations, double timeMs);
+        // One tick of the replay, drawn or not. jumpTo is the moment that a jump goes to, or a very late one.
+        void PlayTick(GameSession& session, entity::EntityRenderer& renderer, bool bedrockAnimations, double timeMs, double jumpTo);
+        // The ticks that were played since the last call, without those of a jump.
+        int TakeTicks();
         // True until the hand has the item and the pose of the player whose eyes the camera is in now.
-        bool HandIsOld() const {
-            return !seeking && (handIsOld || !unseen.empty());
-        }
-        void Tick(HandRenderer::TickIn& hand, HandRenderer& renderer, const HandSettings& settings, const glm::dvec3& eye);
-        bool TakeHurt();
-        // True once after the camera went to other eyes or the replay jumped, which end the tilt of an earlier hit.
-        bool TakeTiltEnd();
+        bool HandIsOld() const;
+        // Ticks the hand for each tick of the replay that it has not had.
+        void Tick(HandRenderer::TickIn& hand, HandRenderer& renderer, const HandSettings& settings);
         // True once after a jump that left out a part of the replay, which ends the particles from before it.
         bool TakeParticleEnd();
         // The particles that started in each tick that a jump played.
@@ -122,24 +124,36 @@ namespace perlin::replay {
         void Place(std::vector<entity::Entity>& entities, double timeMs = -1);
 
     private:
-        // The player whose eyes the camera is in at one tick.
-        struct Moment {
+        // A player at one tick.
+        struct Past {
+            double ms = 0;
             entity::Entity player;
-            glm::dvec3 eye{0.0};
-            double useTicks = -1;
-            float yaw = 0, pitch = 0;
         };
-        static void Hold(HandRenderer::TickIn& hand, const Moment& at);
-        void Step(HandRenderer::TickIn& hand, HandRenderer& renderer, const HandSettings& settings, const Moment& at);
-        std::vector<Moment> unseen;
-        std::vector<entity::Entity> unseenEntities;
+        // What the hand and the camera need of a player, from the whole replay.
+        struct Seen {
+            WalkBob bob;
+            glm::dvec3 at{0.0};
+            bool moved = false;
+            std::deque<Past> past;
+        };
+        // What the page knows of the watched player at one tick.
+        struct Eyes {
+            float yaw = 0, pitch = 0;
+            double useTicks = -1;
+            int slot = 0;
+            // Counts the right clicks that lower the hand, and the changes of the held stack that the player's own client did not make.
+            int resets = 0, renewed = 0;
+        };
+        static bool AskPageForEyes(double timeMs, Eyes& out);
+        static void Hold(HandRenderer::TickIn& hand, const entity::Entity& player, const Eyes& eyes);
+        std::unordered_map<uint64_t, Seen> seen;
+        std::vector<entity::Entity> tickEntities;
         std::vector<std::vector<session::ParticleEvent>> unseenParticles;
-        uint64_t spawn = 0;
-        uint32_t swings = 0, hurts = 0;
-        bool hurt = false, moved = false, handIsOld = false, tiltEnds = false;
-        // A jump left out a part of the replay, and there are ticks in unseen that Follow has not read.
-        bool gap = false, fresh = false, particlesEnd = false;
-        glm::dvec3 lastEye{0.0};
+        // The player and spawn that the hand is of, and the last tick that it has had.
+        uint64_t followed = 0, spawn = 0;
+        double tickMs = -1, handMs = -1;
+        int ticks = 0, resets = 0;
+        bool handIsOld = false, particlesEnd = false;
         std::vector<double> places;
     };
 

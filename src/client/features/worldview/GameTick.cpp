@@ -39,14 +39,20 @@ namespace perlin::worldview {
         if (f.localPaused)
             return; // No accumulated catch-up ticks after leaving the menu.
         replay::Viewer& viewer = replay::TheViewer();
-        tickDebt += (viewer.on ? viewer.frameSeconds : dt) * 20.0f;
-        // A paused replay has no ticks, and the hand changes in one.
-        if (viewer.Watching() && viewer.HandIsOld())
-            tickDebt = 1.0 + viewer.frameSeconds * 20.0;
+        if (viewer.on) {
+            tickDebt = viewer.TakeTicks() + viewer.partial;
+            // A paused replay has no ticks, and the hand changes in one.
+            if (viewer.Watching() && viewer.HandIsOld() && tickDebt < 1.0)
+                tickDebt += 1.0;
+        } else {
+            tickDebt += dt * 20.0f;
+        }
         while (tickDebt >= 1.0) {
             tickDebt -= 1.0;
             blockLight.Tick();
-            damage.Tick();
+            // The tilt of a replay comes from its own ticks: Perlin::TrackDamage.
+            if (!viewer.on)
+                damage.Tick();
             modHost.TickMods(live);
             int darknessTicks = 0;
             if (live || preview) {
@@ -147,10 +153,12 @@ namespace perlin::worldview {
                     if (!handIn.javaEdition && consumable)
                         handIn.consumeTicks = previewUse ? handRenderer.EatTicks() : acceptedUse;
                 }
-                if (viewer.Watching())
-                    viewer.Tick(handIn, handRenderer, modHost.ModHand(), {camera.x, camera.y, camera.z});
                 modHost.HandTickHook(abi::Event::BeforeHandTick);
-                handRenderer.Tick(handIn, modHost.ModHand());
+                // The hand of a replay ticks with the ticks of the replay.
+                if (viewer.Watching())
+                    viewer.Tick(handIn, handRenderer, modHost.ModHand());
+                else
+                    handRenderer.Tick(handIn, modHost.ModHand());
                 modHost.HandTickHook(abi::Event::AfterHandTick);
                 {
                     const int et = handRenderer.EatTicks();

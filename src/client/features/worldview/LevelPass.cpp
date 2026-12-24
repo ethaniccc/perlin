@@ -142,6 +142,9 @@ namespace perlin::worldview {
             const replay::Viewer& viewer = replay::TheViewer();
             handFrame.equippedOffhand = viewer.on ? viewer.player.offHand : hudState.offhand.name;
             handFrame.swingInUse = viewer.swingInUse;
+            // The first person arm swings as the body of the player does.
+            if (viewer.Watching())
+                handFrame.swing = entityRenderer.ViewSwing(viewer.player.runtimeId);
             if (live && !handFrame.javaEdition && handFrame.bedrockAnimations) {
                 handFrame.map = [this, live](int64_t id) -> HandRenderer::FrameIn::MapPaper {
                     auto map = live->Map(id);

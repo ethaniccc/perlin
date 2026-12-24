@@ -306,8 +306,8 @@ namespace perlin::replay {
                     },
                     [this, s, jumpTo] {
                         s->Entities().TickInterpolation();
-                        if (replayTickClock.Now() >= jumpTo - Viewer::kUnseenMs)
-                            TheViewer().PlayUnseen(*s, entityRenderer, options.bedrockAnimations, replayTickClock.Now());
+                        if (TheViewer().on)
+                            TheViewer().PlayTick(*s, entityRenderer, options.bedrockAnimations, replayTickClock.Now(), jumpTo);
                     });
             });
         // Nobody hears what a jump went past.
@@ -354,6 +354,7 @@ namespace perlin::replay {
             viewer.seeking = replayCtl.SeekPending();
             const double passed = replayCtl.TimeMs() - viewer.playedMs;
             viewer.frameSeconds = viewer.seeking ? 0.0 : std::clamp(passed / 1000.0, 0.0, 0.25);
+            viewer.partial = static_cast<float>(replayTickClock.Partial());
             entity::Entity followed;
             const bool known = viewer.view.followed > 0 && s->Entities().Find(static_cast<uint64_t>(viewer.view.followed), followed);
             if (AskPageForView(replayCtl.TimeMs(), replayCtl.DurationMs(), host.LoadingDone(), replayCtl.Paused(), replayCtl.SeekPending(), known ? &followed : nullptr, replayTickClock.Partial(), viewer.stood, viewer.view)) {

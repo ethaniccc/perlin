@@ -66,6 +66,8 @@ namespace perlin::entity {
         void Shutdown();
         void ClearCaches();
         void ResetReplayViews();
+        // How far the arm of an entity is in its swing, from 0 to 1.
+        float ViewSwing(uint64_t id) const;
         void PrepareAssets();
 
         struct FrameIn {
@@ -203,7 +205,7 @@ namespace perlin::entity {
         SceneCounts Render(const std::vector<Entity>& entities, const FrameIn& in,
                            std::span<const Entity> sceneActors = {});
         // Moves the bodies, legs and swings on to the time of the frame without drawing them.
-        void AdvanceViews(std::span<const Entity> entities, const FrameIn& in);
+        void AdvanceViews(std::span<const Entity> entities, const FrameIn& in, bool poofs);
         void RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in);
         uint32_t MapTexture(int64_t id, int width, int height, const std::vector<uint32_t>& pixels,
                             uint64_t revision);

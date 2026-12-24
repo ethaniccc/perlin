@@ -234,13 +234,16 @@ namespace perlin::entity {
         lastViewFrame = nextViewExpiry = 0;
     }
 
-    void EntityRenderer::AdvanceViews(std::span<const Entity> entities, const FrameIn& in) {
+    void EntityRenderer::AdvanceViews(std::span<const Entity> entities, const FrameIn& in, bool poofs) {
         for (const Entity& e : entities) {
             auto& slot = views[e.runtimeId];
             if (!slot)
                 slot = std::make_unique<View>();
             slot->lastSeen = in.time;
-            AdvanceView(e, *slot, in);
+            if (poofs)
+                Track(e, *slot, in);
+            else
+                AdvanceView(e, *slot, in);
         }
     }
 
