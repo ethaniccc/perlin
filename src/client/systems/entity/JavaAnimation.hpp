@@ -183,7 +183,6 @@ namespace perlin::entity::java {
         Empty,
         Item,
         Block,
-        SwordBlock,
         Bow,
         Trident,
         CrossbowCharge,
@@ -191,7 +190,8 @@ namespace perlin::entity::java {
         Spyglass,
         Horn,
         Brush,
-        Spear
+        Spear,
+        SwordBlock
     };
     struct PlayerState {
         float headYaw = 0, pitch = 0, walk = 0, speed = 0, age = 0, attack = 0, swim = 0, speedScale = 1;
