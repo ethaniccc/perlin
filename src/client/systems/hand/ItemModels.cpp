@@ -192,6 +192,9 @@ namespace perlin {
             eatTicks = 0;
         }
         consumeTicks = in.consumeTicks;
+        // The eating starts again after its 32 ticks only with a new click.
+        if (in.useTicks >= 0)
+            eatTicks = in.eating && in.useTicks < 32 ? in.useTicks + 1 : 0;
         {
             const auto is = [](const ui::HudItem& i, const char* n) {
                 return i.name == n;
@@ -217,7 +220,7 @@ namespace perlin {
             useHeld = in.useHeld && drawable;
             swordBlocking = in.useHeld && !in.useOff && (in.javaEdition || in.swordsBlock) && !in.java1122 &&
                             in.main.name.ends_with("_sword");
-            usedTicks = useHeld ? (sameUse ? usedTicks + 1 : 1) : 0;
+            usedTicks = !useHeld ? 0 : in.useTicks >= 0 ? in.useTicks + 1 : sameUse ? usedTicks + 1 : 1;
             blocking = offhand::ShieldBlocking(in.offhandParity || in.java1122, in.sneaking, shield,
                                                in.useHeld && is(user, "minecraft:shield"));
             shieldBlockTicks = blocking && sameBlockingHand ? std::min(shieldBlockTicks + 1, 2) : 0;
@@ -246,6 +249,7 @@ namespace perlin {
             mainSlot = in.slot;
             mainHandHeight = oMainHandHeight = 1.0f;
             offHandHeight = oOffHandHeight = 1.0f;
+            classicHand = {in.main, in.slot, in.slot, in.look};
             firstTick = false;
         }
         if (!s.equipAnimation) {
@@ -255,9 +259,17 @@ namespace perlin {
             mainHandHeight = 1.0f;
             offHandHeight = 1.0f;
         } else {
-            hand::TickEquip(mainShown, mainSlot, mainHandHeight, in.main, in.slot,
-                            SameItem(mainShown, in.main),
-                            in.java1122 ? std::clamp(in.attackStrength, 0.0f, 1.0f) : 1.0f);
+            if (in.classicEquip) {
+                classicHand.Tick(in.main, in.slot, in.look, in.equipReset);
+                mainShown = classicHand.shown;
+                mainSlot = classicHand.slot;
+                oMainHandHeight = classicHand.previous;
+                mainHandHeight = classicHand.height;
+            } else {
+                hand::TickEquip(mainShown, mainSlot, mainHandHeight, in.main, in.slot,
+                                SameItem(mainShown, in.main),
+                                in.java1122 ? std::clamp(in.attackStrength, 0.0f, 1.0f) : 1.0f);
+            }
             int offSlot = 0;
             hand::TickEquip(offShown, offSlot, offHandHeight, in.off, 0, SameItem(offShown, in.off));
         }

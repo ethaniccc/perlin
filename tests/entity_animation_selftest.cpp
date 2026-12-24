@@ -1,11 +1,16 @@
 #include "client/systems/entity/JavaAnimation.hpp"
 #include "client/systems/model/Emote.hpp"
+#include "client/systems/hand/ClassicPose.hpp"
+#include "client/systems/hand/HandAnim.hpp"
+#include "client/systems/hand/JumpTilt.hpp"
 #include "util/Angles.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 #include <array>
 #include <fstream>
 #include <sstream>
+#include <cstdio>
+#include <string>
 using namespace perlin;
 using namespace perlin::entity::java;
 int failures = 0;
@@ -200,7 +205,193 @@ float RunClock(int fps, double seconds, Pos pos, Head head, float& maxOffset, bo
     }
     return body;
 }
+// The matrix calls of Java 1.7, in the order its code makes them.
+struct Gl {
+    glm::mat4 m{1.0f};
+    Gl& Translate(float x, float y, float z) {
+        m = glm::translate(m, {x, y, z});
+        return *this;
+    }
+    Gl& Rotate(float degrees, float x, float y, float z) {
+        m = glm::rotate(m, glm::radians(degrees), {x, y, z});
+        return *this;
+    }
+    Gl& Scale(float x, float y, float z) {
+        m = glm::scale(m, {x, y, z});
+        return *this;
+    }
+};
+enum class Use { None, Consume, Block, Bow };
+constexpr float kPi17 = 3.14159265f;
+// ItemRenderer.renderItemInFirstPerson of 1.7.10 for a held item, up to the drawing of the item. equipped is equippedProgress and used is for how many ticks the item has been in use.
+Gl Held17(float swing, float equipped, float partial, Use use, int used) {
+    Gl g;
+    const float root = std::sin(std::sqrt(swing) * kPi17);
+    if (use == Use::Consume) {
+        const float left = static_cast<float>(32 - used) - partial + 1.0f;
+        const float done = 1.0f - left / 32.0f;
+        const float ease = 1.0f - std::pow(left / 32.0f, 27.0f);
+        g.Translate(0.0f, std::abs(std::cos(left / 4.0f * kPi17) * 0.1f) * (done > 0.2f ? 1.0f : 0.0f), 0.0f);
+        g.Translate(ease * 0.6f, -ease * 0.5f, 0.0f).Rotate(ease * 90.0f, 0, 1, 0).Rotate(ease * 10.0f, 1, 0, 0).Rotate(ease * 30.0f, 0, 0, 1);
+    } else if (use == Use::None) {
+        g.Translate(-root * 0.4f, std::sin(std::sqrt(swing) * kPi17 * 2.0f) * 0.2f, -std::sin(swing * kPi17) * 0.2f);
+    }
+    g.Translate(0.7f * 0.8f, -0.65f * 0.8f - (1.0f - equipped) * 0.6f, -0.9f * 0.8f).Rotate(45.0f, 0, 1, 0);
+    g.Rotate(-std::sin(swing * swing * kPi17) * 20.0f, 0, 1, 0).Rotate(-root * 20.0f, 0, 0, 1).Rotate(-root * 80.0f, 1, 0, 0);
+    g.Scale(0.4f, 0.4f, 0.4f);
+    if (use == Use::Block)
+        g.Translate(-0.5f, 0.2f, 0.0f).Rotate(30.0f, 0, 1, 0).Rotate(-80.0f, 1, 0, 0).Rotate(60.0f, 0, 1, 0);
+    if (use == Use::Bow) {
+        g.Rotate(-18.0f, 0, 0, 1).Rotate(-12.0f, 0, 1, 0).Rotate(-8.0f, 1, 0, 0).Translate(-0.9f, 0.2f, 0.0f);
+        const float drawn = 72000.0f - (static_cast<float>(72000 - used) - partial + 1.0f);
+        float pull = drawn / 20.0f;
+        pull = std::min((pull * pull + pull * 2.0f) / 3.0f, 1.0f);
+        if (pull > 0.1f)
+            g.Translate(0.0f, std::sin((drawn - 0.1f) * 1.3f) * 0.01f * (pull - 0.1f), 0.0f);
+        g.Translate(0.0f, 0.0f, pull * 0.1f).Rotate(-335.0f, 0, 0, 1).Rotate(-50.0f, 0, 1, 0).Translate(0.0f, 0.5f, 0.0f);
+        g.Scale(1.0f, 1.0f, 1.0f + pull * 0.2f).Translate(0.0f, -0.5f, 0.0f).Rotate(50.0f, 0, 1, 0).Rotate(335.0f, 0, 0, 1);
+    }
+    return g;
+}
+float Difference(const glm::mat4& a, const glm::mat4& b) {
+    float largest = 0;
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            largest = std::max(largest, std::abs(a[i][j] - b[i][j]));
+    return largest;
+}
+void CheckClassicHand() {
+    namespace classic = hand::classic;
+    struct Case {
+        const char* name;
+        Use use;
+        int used;
+    };
+    const Case cases[] = {{"sword or other item", Use::None, 0}, {"sword block", Use::Block, 3}, {"food, first tick", Use::Consume, 1}, {"food, tick 10", Use::Consume, 10}, {"food, tick 30", Use::Consume, 30}, {"bow, tick 1", Use::Bow, 1}, {"bow, tick 10", Use::Bow, 10}, {"bow, tick 16", Use::Bow, 16}, {"bow, tick 25", Use::Bow, 25}};
+    for (const Case& c : cases) {
+        float held = 0, block = 0, flat = 0;
+        int count = 0;
+        for (float swing : {0.0f, 0.25f, 0.5f, 0.8f})
+            for (float equipped : {1.0f, 0.6f, 0.0f})
+                for (float partial : {0.0f, 0.5f}) {
+                    const Gl ref = Held17(swing, equipped, partial, c.use, c.used);
+                    const glm::mat4 item = classic::Item({swing, 1.0f - equipped, partial, c.use == Use::Consume ? c.used : 0, c.use == Use::Bow ? c.used : 0, c.use == Use::Block});
+                    held = std::max(held, Difference(item, ref.m));
+                    // RenderBlocks.renderBlockAsItem
+                    block = std::max(block, Difference(item * classic::Model(true), Gl(ref).Rotate(90.0f, 0, 1, 0).Translate(-0.5f, -0.5f, -0.5f).m));
+                    // ItemRenderer.renderItem and renderItemIn2D: the corner of the sprite at (u, v) is at (1 - u, 1 - v) there, in a sheet from 0 to -1/16. Model turns the sheet round, so its two faces change places.
+                    Gl sheet = ref;
+                    sheet.Translate(0.0f, -0.3f, 0.0f).Scale(1.5f, 1.5f, 1.5f).Rotate(50.0f, 0, 1, 0).Rotate(335.0f, 0, 0, 1).Translate(-0.9375f, -0.0625f, 0.0f);
+                    for (float u : {0.0f, 1.0f})
+                        for (float v : {0.0f, 1.0f})
+                            for (int front : {0, 1}) {
+                                const glm::vec4 theirs = sheet.m * glm::vec4(1.0f - u, 1.0f - v, front ? -0.0625f : 0.0f, 1.0f);
+                                const glm::vec4 ours = item * classic::Model(false) * glm::vec4(u, 1.0f - v, front ? 8.5f / 16.0f : 7.5f / 16.0f, 1.0f);
+                                flat = std::max(flat, glm::length(glm::vec3(theirs - ours)));
+                            }
+                    ++count;
+                }
+        CHECK(held < 0.0001f);
+        CHECK(block < 0.0001f);
+        CHECK(flat < 0.0001f);
+        std::cout << "1.7 hand, " << c.name << ": " << count << " poses, largest difference " << held << " in the matrix, " << block << " for a block, " << flat << " blocks at a sprite corner\n";
+    }
+    float arm = 0;
+    for (float swing : {0.0f, 0.25f, 0.5f, 0.8f})
+        for (float equipped : {1.0f, 0.4f}) {
+            const float root = std::sin(std::sqrt(swing) * kPi17);
+            Gl g;
+            g.Translate(-root * 0.3f, std::sin(std::sqrt(swing) * kPi17 * 2.0f) * 0.4f, -std::sin(swing * kPi17) * 0.4f);
+            g.Translate(0.8f * 0.8f, -0.75f * 0.8f - (1.0f - equipped) * 0.6f, -0.9f * 0.8f).Rotate(45.0f, 0, 1, 0);
+            g.Rotate(root * 70.0f, 0, 1, 0).Rotate(-std::sin(swing * swing * kPi17) * 20.0f, 0, 0, 1);
+            g.Translate(-1.0f, 3.6f, 3.5f).Rotate(120.0f, 0, 0, 1).Rotate(200.0f, 1, 0, 0).Rotate(-135.0f, 0, 1, 0).Translate(5.6f, 0.0f, 0.0f);
+            arm = std::max(arm, Difference(classic::Arm(swing, 1.0f - equipped, 1.0f), g.m));
+        }
+    CHECK(arm < 0.0001f);
+    std::cout << "1.7 empty hand: largest difference " << arm << "\n";
+}
+// ItemRenderer.updateEquippedItem and resetEquippedProgress of 1.7.10.
+void CheckClassicEquip() {
+    const auto item = [](const char* name) {
+        ui::HudItem out;
+        out.name = name;
+        out.count = 1;
+        return out;
+    };
+    const auto sword = item("minecraft:iron_sword"), stone = item("minecraft:stone");
+    const auto run = [](hand::ClassicEquip& equip, const ui::HudItem& held, int slot, uint64_t look, bool reset, int ticks) {
+        std::string out;
+        for (int i = 0; i < ticks; ++i) {
+            equip.Tick(held, slot, look, reset && i == 0);
+            char value[64];
+            std::snprintf(value, sizeof value, "%.1f %s; ", equip.height, equip.shown.name.c_str() + 10);
+            out += value;
+        }
+        return out;
+    };
+    const auto start = [&] {
+        return hand::ClassicEquip{sword, 0, 0, 1, 1.0f, 1.0f};
+    };
+    auto equip = start();
+    const std::string change = run(equip, stone, 1, 2, false, 6);
+    std::cout << "1.7 equip, another item: " << change << "\n";
+    CHECK(change == "0.6 iron_sword; 0.2 iron_sword; 0.0 stone; 0.4 stone; 0.8 stone; 1.0 stone; ");
+    equip = start();
+    const std::string placed = run(equip, sword, 0, 1, true, 3);
+    std::cout << "1.7 equip, reset by a right click: " << placed << "\n";
+    CHECK(placed == "0.4 iron_sword; 0.8 iron_sword; 1.0 iron_sword; ");
+    equip = start();
+    const std::string twin = run(equip, sword, 1, 1, false, 6);
+    std::cout << "1.7 equip, the same item in another slot: " << twin << "\n";
+    CHECK(twin == "1.0 iron_sword; 0.6 iron_sword; 0.2 iron_sword; 0.0 iron_sword; 0.4 iron_sword; 0.8 iron_sword; ");
+    equip = start();
+    const std::string worn = run(equip, sword, 0, 7, false, 6);
+    std::cout << "1.7 equip, durability changed by the server: " << worn << "\n";
+    CHECK(worn == "0.6 iron_sword; 0.2 iron_sword; 0.0 iron_sword; 0.4 iron_sword; 0.8 iron_sword; 1.0 iron_sword; ");
+}
+// EntityLivingBase.getArmSwingAnimationEnd, swingItem and updateArmSwingProgress of 1.7.10.
+void CheckClassicSwing() {
+    struct Case {
+        const char* name;
+        int haste, fatigue, ticks;
+    };
+    for (const Case& c : {Case{"no effect", -1, -1, 6}, Case{"haste I", 0, -1, 5}, Case{"haste II", 1, -1, 4}, Case{"mining fatigue I", -1, 0, 8}, Case{"mining fatigue III", -1, 2, 12}, Case{"haste II and fatigue III", 1, 2, 4}}) {
+        CHECK(hand::SwingTicks(6, c.haste, c.fatigue) == c.ticks);
+        hand::Swing swing;
+        swing.duration = c.ticks;
+        swing.Start();
+        std::string values;
+        int ticks = 0;
+        do {
+            swing.Tick(c.ticks);
+            char value[16];
+            std::snprintf(value, sizeof value, "%.2f ", swing.anim);
+            values += value;
+        } while (swing.swinging && ++ticks < 40);
+        // The first tick is at 0 and the one after the last part is back at 0.
+        CHECK(ticks == c.ticks);
+        std::cout << "1.7 swing, " << c.name << ": " << values << "\n";
+    }
+}
+// EntityPlayer.onLivingUpdate of 1.7.10: the camera tilt follows the motion that is left after a tick of a jump.
+void CheckClassicJumpTilt() {
+    float motion = 0.42f, theirs = 0, ours = 0, moved = 0.42f;
+    std::cout << "1.7 jump tilt in degrees:";
+    for (int tick = 0; tick < 12; ++tick) {
+        moved = motion;
+        motion = (motion - 0.08f) * 0.98f;
+        theirs += (std::atan(-motion * 0.2f) * 15.0f - theirs) * 0.8f;
+        ours = jump_tilt::Tick(ours, false, (moved - 0.08f) * 0.98f);
+        CHECK(Near(theirs, ours));
+        std::cout << ' ' << ours;
+    }
+    std::cout << "\n";
+}
 int main(int argc, char** argv) {
+    CheckClassicHand();
+    CheckClassicEquip();
+    CheckClassicSwing();
+    CheckClassicJumpTilt();
     if (argc > 1)
         CheckJavaReference(argv[1]);
     if (argc > 2)

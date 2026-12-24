@@ -6,6 +6,7 @@
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/sprites/ItemData.hpp"
+#include "client/systems/hand/ClassicPose.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/hand/SpearAnimation.hpp"
 #include "client/systems/model/ClassicVisuals.hpp"
@@ -487,7 +488,7 @@ namespace perlin {
             } else {
                 c = c * T(0.25f, 0.1875f, -0.1875f) * S(0.375f) * Rz(60.0f) * Rx(-90.0f) * Rz(20.0f);
             }
-            const glm::mat4 m = arm * (left ? kMirrorX : glm::mat4(1.0f)) * c * ClassicItemSpace(model);
+            const glm::mat4 m = arm * (left ? kMirrorX : glm::mat4(1.0f)) * c * hand::classic::Model(model.block);
             worldPass = true;
             DrawItemModel(model, m, light, item.enchanted);
             worldPass = false;
@@ -560,23 +561,9 @@ namespace perlin {
         if (!anim::ClassicFirstPerson(in.bedrockAnimations)) {
             m = m * entity::bedrock::ArmTransform(swing, equip, !rightArm, in.slimArm) * S(s.scale);
         } else {
-            const float f1 = std::sqrt(swing);
-            const float f2 = -0.3f * std::sin(f1 * kPi);
-            const float f3 = 0.4f * std::sin(f1 * kPi * 2.0f);
-            const float f4 = -0.4f * std::sin(swing * kPi);
-            m = m * T(f * (f2 + 0.64000005f), f3 - 0.6f + equip * -0.6f, f4 - 0.71999997f);
-            m = m * Ry(f * 45.0f);
-            const float f5 = std::sin(swing * swing * kPi);
-            const float f6 = std::sin(f1 * kPi);
-            m = m * Ry(f * f6 * 70.0f);
-            m = m * Rz(f * f5 * -20.0f);
             static const float au =
                 PERLIN_ENV("PERLIN_ARMU") ? static_cast<float>(std::atof(PERLIN_ENV("PERLIN_ARMU"))) : 1.0f;
-            m = m * T(f * -1.0f * au, 3.6f * au, 3.5f * au);
-            m = m * Rz(f * 120.0f);
-            m = m * Rx(200.0f);
-            m = m * Ry(f * -135.0f);
-            m = m * T(f * 5.6f * au, 0.0f, 0.0f);
+            m = m * hand::classic::Arm(swing, equip, f, au);
             const float pivotY = in.slimArm ? 2.5f : 2.0f;
             const glm::mat4 part = (rightArm ? T(-5.0f / 16.0f, pivotY / 16.0f, 0.0f) * Rz(0.1f / kDeg)
                                              : T(5.0f / 16.0f, pivotY / 16.0f, 0.0f) * Rz(-0.1f / kDeg)) *
@@ -710,13 +697,6 @@ namespace perlin {
         sleeve3dValid = true;
     }
 
-    glm::mat4 HandRenderer::ClassicItemSpace(const Model& model) const {
-        if (model.block)
-            return Ry(90.0f) * T(-0.5f, -0.5f, -0.5f);
-        return T(0.0f, -0.3f, 0.0f) * S(1.5f) * Ry(50.0f) * Rz(335.0f) * T(-0.9375f, -0.0625f, 0.0f) *
-               T(1.0f, 0.0f, 0.5f - 1.0f / 32.0f) * Ry(180.0f);
-    }
-
     void HandRenderer::RenderClassicItem(const FrameIn& in, const HandSettings& s, const ui::HudItem& item,
                                          bool rightArm, float swing, float equip) {
         currentItem = item.name;
@@ -732,36 +712,10 @@ namespace perlin {
         const bool swordBlock = isMain && swordBlocking;
         const bool inUse = drawing || eating || swordBlock;
         swing = inUse && !in.swingInUse ? 0.0f : std::clamp(swing, 0.0f, 1.0f);
-        if (eating) {
-            const auto pose = entity::classic::Eating(33.0f - static_cast<float>(eatTicks) - in.partial);
-            m = m * T(0.0f, pose.bob, 0.0f) * T(pose.ease * 0.6f, -pose.ease * 0.5f, 0.0f) *
-                Ry(pose.ease * 90.0f) * Rx(pose.ease * 10.0f) * Rz(pose.ease * 30.0f);
-        }
-        const float sq = std::sqrt(swing);
-        if (!inUse)
-            m = m * T(-std::sin(sq * kPi) * 0.4f, std::sin(sq * kPi * 2.0f) * 0.2f,
-                      -std::sin(swing * kPi) * 0.2f);
-        m = m * T(0.7f * 0.8f, -0.65f * 0.8f - equip * 0.6f, -0.9f * 0.8f);
-        m = m * Ry(45.0f);
-        m = m * Ry(-std::sin(swing * swing * kPi) * 20.0f) * Rz(-std::sin(sq * kPi) * 20.0f) *
-            Rx(-std::sin(sq * kPi) * 80.0f);
-        m = m * S(0.4f);
-        if (swordBlock) // ItemRenderer.doBlockTransformations
-            m = m * T(-0.5f, 0.2f, 0.0f) * Ry(30.0f) * Rx(-80.0f) * Ry(60.0f);
         ui::HudItem shown = item;
-        if (drawing) {
-            const float used = std::max(0.0f, static_cast<float>(usedTicks) - 1.0f + in.partial);
-            m = m * Rz(-18.0f) * Ry(-12.0f) * Rx(-8.0f) * T(-0.9f, 0.2f, 0.0f);
-            float pull = used / 20.0f;
-            pull = std::min((pull * pull + pull * 2.0f) / 3.0f, 1.0f);
-            if (pull > 0.1f)
-                m = m * T(0.0f, std::sin((used - 0.1f) * 1.3f) * 0.01f * (pull - 0.1f), 0.0f);
-            m = m * T(0.0f, 0.0f, pull * 0.1f) * Rz(-335.0f) * Ry(-50.0f) * T(0.0f, 0.5f, 0.0f) *
-                glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 1.0f, 1.0f + pull * 0.2f)) *
-                T(0.0f, -0.5f, 0.0f) * Ry(50.0f) * Rz(335.0f);
-            shown.name = "minecraft:bow_pulling_" +
-                         std::to_string(ClassicBowFrame(static_cast<float>(usedTicks) - 1.0f));
-        }
+        if (drawing)
+            shown.name = "minecraft:bow_pulling_" + std::to_string(ClassicBowFrame(static_cast<float>(usedTicks)));
+        m = m * hand::classic::Item({swing, equip, in.partial, eating ? eatTicks : 0, drawing ? usedTicks : 0, swordBlock});
         if (RotatesAround(item.name))
             m = m * Ry(180.0f);
         const Model& model = ItemModel(shown.name == item.name ? item : shown);
@@ -770,7 +724,7 @@ namespace perlin {
         if (in.javaEdition && LegacySkull(item) && model.special)
             m = m * itemdisplay::Apply(LegacySkullTransform(false), false) * S(s.scale) * T(-.5f, -.5f, -.5f);
         else
-            m = m * S(s.scale) * ClassicItemSpace(model);
+            m = m * S(s.scale) * hand::classic::Model(model.block);
         DrawItemModel(model, m, in.light, item.enchanted);
     }
 
@@ -1122,7 +1076,9 @@ namespace perlin {
 
         float swing = 0.0f, offhandSwing = 0.0f;
         if (showSwing) {
-            if (in.bedrockAnimations && !anim::ClassicFirstPerson(in.bedrockAnimations)) {
+            if (in.swing >= 0.0f) {
+                swing = in.swing;
+            } else if (in.bedrockAnimations && !anim::ClassicFirstPerson(in.bedrockAnimations)) {
                 const SwingState state = BedrockSwing(in.partial);
                 (state.offhand ? offhandSwing : swing) = state.progress;
             } else {

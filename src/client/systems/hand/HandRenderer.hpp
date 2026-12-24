@@ -63,6 +63,12 @@ namespace perlin {
             // getCooledAttackStrength(1.0F) on 1.9+ Java: the main hand sinks after a hit
             // and rises with the cooldown (equippedProgress target = strength cubed).
             float attackStrength = 1.0f;
+            // The main hand as Java 1.7 lowers it, for a replay: a number for the look of the stack, and whether a right click lowers it in this tick.
+            bool classicEquip = false;
+            uint64_t look = 0;
+            bool equipReset = false;
+            // For how many ticks the item has been in use, when the caller knows it, or -1.
+            int useTicks = -1;
         };
         static bool ModernItem(const std::string& name);
         int EatTicks() const {
@@ -111,6 +117,8 @@ namespace perlin {
             bool mainRigRendered = false;
             // Minecraft 1.7 swings the arm also while it uses an item.
             bool swingInUse = false;
+            // The swing of the main hand, when the caller knows it, or -1.
+            float swing = -1.0f;
             std::string_view equippedOffhand;
             float partial = 0;
             float yaw = 0, pitch = 0;
@@ -251,7 +259,6 @@ namespace perlin {
                         float swing, float equip);
         void RenderClassicItem(const FrameIn& in, const HandSettings& s, const ui::HudItem& item,
                                bool rightArm, float swing, float equip);
-        glm::mat4 ClassicItemSpace(const Model& model) const;
         uint32_t AttachableTexture(const std::string& path);
         bool ShieldRaised(const ui::HudItem& item, bool rightArm, const HandSettings& s) const;
         void ClearItems();
@@ -275,6 +282,7 @@ namespace perlin {
         float mainHandHeight = 0, oMainHandHeight = 0, offHandHeight = 0, oOffHandHeight = 0;
         ui::HudItem mainShown, offShown;
         int mainSlot = 0;
+        hand::ClassicEquip classicHand;
         bool firstTick = true;
 
         float xBob = 0, xBobO = 0, yBob = 0, yBobO = 0;
