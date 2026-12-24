@@ -420,6 +420,9 @@ namespace perlin::entity {
         if (e.hurtSerial != v.hurtSerial) {
             v.hurtSerial = e.hurtSerial;
             v.hurtTimer = 0.5f;
+            // Java 1.7 kicks the legs out when a hit lands.
+            if (classic && e.isPlayer)
+                v.limbSpd = 1.5f;
         }
         v.hurtTimer = std::max(0.0f, v.hurtTimer - dt);
         bool deathPoof = false;

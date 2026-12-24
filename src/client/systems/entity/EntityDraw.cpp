@@ -182,6 +182,9 @@ namespace perlin::entity {
         if (e.opacity < 1.0f)
             light *= glm::vec3(0.62f, 0.86f, 1.0f);
         const float hurt = in.HurtTint(v.hurtTimer);
+        // Java 1.7 has one hurt colour for every player, whatever the resource pack asks for.
+        static constexpr float kJavaHurtColor[4] = {1.0f, 0.0f, 0.0f, 0.4f};
+        const bool javaHurt = e.isPlayer && anim::ClassicThirdPerson(in.bedrockAnimations);
 
         // The common one-layer and already sorted models need no temporary
         // allocation or sort. Preserve the old stable blend order otherwise.
@@ -490,7 +493,8 @@ namespace perlin::entity {
             draw.colorMask = layer.material.colorMask;
             draw.emissive = packSplit ? (layer.material.emissive == 3 ? 3 : 0) : layer.material.emissive;
 
-            const float* overlay = layerHurt > 0.0f && layer.hurtColor[3] > 0.0f ? layer.hurtColor
+            const float* hurtColor = javaHurt ? kJavaHurtColor : layer.hurtColor;
+            const float* overlay = layerHurt > 0.0f && hurtColor[3] > 0.0f       ? hurtColor
                                    : layer.hasFireColor && e.Has(flag::Onfire)   ? layer.fireColor
                                    : layer.hasOverlay && layer.overlay[3] > 0.0f ? layer.overlay
                                                                                  : nullptr;

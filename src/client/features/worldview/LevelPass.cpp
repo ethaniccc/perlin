@@ -177,7 +177,8 @@ namespace perlin::worldview {
             }
             handFrame.viewEffect = handViewEffect;
             handFrame.skins3d = options.skins3d;
-            handFrame.hurt = damage.HurtFraction(partial);
+            // Java 1.7 does not colour the first person hand when the player is hurt.
+            handFrame.hurt = anim::ClassicFirstPerson(options.bedrockAnimations) ? 0.0f : damage.HurtFraction(partial);
             const LoadedSkin* handSkin = nullptr;
             if (session) {
                 const LoadedSkin& live = session->Skin();
