@@ -311,6 +311,9 @@ namespace perlin {
                 lastHurtSerial = source.serial;
             }
             const auto bearing = [&] {
+                // Java 1.7 never learns where a hit came from and always rolls the view the same way.
+                if (replay::TheViewer().on && anim::ClassicFirstPerson(options.bedrockAnimations))
+                    return 0.0f;
                 if (!source.known)
                     return static_cast<float>(std::rand() % 2) * 180.0f;
                 const float javaYaw = camera.yaw - 90.0f;
