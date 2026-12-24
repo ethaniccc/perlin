@@ -96,6 +96,7 @@ namespace perlin::entity {
     }
     void EntityRenderer::TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, bool classic) {
         v.body.classic = classic;
+        v.body.turnsBack = e.javaEdition;
         if (v.fp && v.bodyTickAt == v.now)
             return;
         if (v.bodyTickAt >= 0.0 && v.now - v.bodyTickAt > 0.5)

@@ -36,13 +36,14 @@ namespace perlin::entity::java {
             current += difference - std::clamp(difference, -50.0f, 50.0f);
             previous = current - math::WrapDegrees(current - previous);
         }
-        void ClassicPlayerTick(double dx, double dz, float facing, bool swinging) {
+        void ClassicPlayerTick(double dx, double dz, float facing, bool swinging, bool turnsBack = false) {
             previous = current;
             float target = current;
             if (dx * dx + dz * dz > 0.0025000002) {
                 const float direction = static_cast<float>(std::atan2(dz, dx) * 180.0 / 3.1415927 - 90.0);
-                target =
-                    std::abs(math::WrapDegrees(facing - direction)) > 95.0f ? direction - 180.0f : direction;
+                // Java 1.7 turns the body after the feet even backwards; later releases keep it facing forward.
+                target = turnsBack && std::abs(math::WrapDegrees(facing - direction)) > 95.0f ? direction - 180.0f
+                                                                                             : direction;
             }
             if (swinging)
                 target = facing;
@@ -81,6 +82,7 @@ namespace perlin::entity::java {
         float lastHead = 0;
         bool init = false;
         bool classic = false;
+        bool turnsBack = false;
         void Reset(double x, double z, float head) {
             rotation.Reset(head);
             remainder = 0;
@@ -104,7 +106,7 @@ namespace perlin::entity::java {
                     rotation.current = Turn(rotation.current, facing, 0.3f);
                 } else if (classic)
                     rotation.ClassicPlayerTick(tx - tickX, tz - tickZ,
-                                               Turn(lastHead, head, static_cast<float>(f)), swinging);
+                                               Turn(lastHead, head, static_cast<float>(f)), swinging, turnsBack);
                 else
                     rotation.PlayerTick(tx - tickX, tz - tickZ, Turn(lastHead, head, static_cast<float>(f)),
                                         swinging);
