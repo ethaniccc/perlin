@@ -234,6 +234,16 @@ namespace perlin::entity {
         lastViewFrame = nextViewExpiry = 0;
     }
 
+    void EntityRenderer::AdvanceViews(std::span<const Entity> entities, const FrameIn& in) {
+        for (const Entity& e : entities) {
+            auto& slot = views[e.runtimeId];
+            if (!slot)
+                slot = std::make_unique<View>();
+            slot->lastSeen = in.time;
+            AdvanceView(e, *slot, in);
+        }
+    }
+
     void EntityRenderer::ClearCaches() {
         DropSkins();
         if (renderer) {
@@ -455,7 +465,7 @@ namespace perlin::entity {
 
     void EntityRenderer::QueueBlobShadow(const Entity& e, const View& v, bool modelHidden,
                                          const FrameIn& in) {
-        if (!in.blobShadows || modelHidden || e.spectator || e.Has(flag::Invisible) ||
+        if (!in.blobShadows || modelHidden || e.opacity < 1.0f || e.spectator || e.Has(flag::Invisible) ||
             e.type == "minecraft:cushion" || e.NoBox() || (e.isSelf && in.firstPerson))
             return;
         if (e.isItem) {
@@ -470,7 +480,7 @@ namespace perlin::entity {
     void EntityRenderer::QueueNameTag(const Entity& e, const View& v, const FrameIn::ModStyle* style,
                                       const glm::dvec3& delta, const FrameIn& in) {
         const bool java = bool(in.javaNameTag);
-        if (!in.nametags || e.isItem || e.dying || e.spectator || (!java && !e.NameAllowedByMetadata()) ||
+        if (!in.nametags || e.opacity < 1.0f || e.isItem || e.dying || e.spectator || (!java && !e.NameAllowedByMetadata()) ||
             (e.isSelf && (in.firstPerson || !in.ownNametag)))
             return;
         const double d2 = glm::dot(delta, delta);
@@ -574,6 +584,7 @@ namespace perlin::entity {
         item.blockRuntimeId = e.itemBlock;
         item.maxDamage = ui::MaxDurability(e.itemName);
         item.enchanted = e.itemEnchanted;
+        item.Dye(e.itemColor);
         const glm::dvec3 centre = v.pos + glm::dvec3(0.0, 0.5, 0.0);
         glm::vec3 light(1.0f);
         if (in.light)
@@ -620,6 +631,12 @@ namespace perlin::entity {
     void EntityRenderer::DrawStyledLayers(const Entity& e, const View& v, const std::vector<Layer>& layers,
                                           float scale, const FrameIn::ModStyle* style, const FrameIn& in) {
         EntityProfileScope profile(1);
+        if (e.opacity < 1.0f) {
+            // The depth first, so that only the nearest surface of a see-through copy is blended and not the body under its armor.
+            depthOnlyPass = true;
+            Draw(e, v, layers, scale, in, style);
+            depthOnlyPass = false;
+        }
         Draw(e, v, layers, scale, in, style);
     }
 
@@ -971,6 +988,15 @@ namespace perlin::entity {
         {
             frame::ProfileScope labelsScope(frame::Profiler::EntityLabels);
             EntityProfileScope profile(4);
+            for (const Entity& copy : entities) {
+                if (copy.opacity >= 1.0f)
+                    continue;
+                // A see-through copy would hide the name of its player, so the name comes before it, at the same size on the screen.
+                const double before = glm::length(copy.pos + glm::dvec3(0.0, 1.6, 0.0) - in.camera) - 0.9;
+                for (Tag& tag : tags)
+                    if (copy.runtimeId == (tag.runtimeId | kCopyId))
+                        tag.nearer = static_cast<float>(std::clamp(before / glm::length(tag.at - in.camera), 0.1, 1.0));
+            }
             DrawNametags(in);
         }
         {

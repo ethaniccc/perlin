@@ -2,6 +2,7 @@
 #include "client/systems/player/Interaction.hpp"
 #include <algorithm>
 #include "client/screen/screens/HudScreen.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/ui/ItemTooltip.hpp"
 #include "client/systems/multiplayer/HudItemConvert.hpp"
@@ -519,6 +520,7 @@ namespace perlin::screen {
         if (worldCovered())
             s.screenAnimation = -1;
         FillHudInventory(s, *live);
+        replay::TheViewer().FillHud(s);
         FillHudLocator(s, *live);
         FillHudTabList(s, *live);
         FillHudHeldName(s, live->IsJava());
@@ -575,7 +577,7 @@ namespace perlin::screen {
         auto& live = f.live;
         auto& preview = loop->preview;
         if (hud)
-            hud->SetJavaStyle(true);
+            hud->SetJavaStyle(!replay::TheViewer().on);
         FillHudState(hudState, live, preview);
         hudState.bossBars.clear();
         if (live && !live->IsJava()) // Java boss bars are drawn by the server layer
@@ -630,7 +632,7 @@ namespace perlin::screen {
                 if (vanillaUi)
                     uiAssets.Configure(vanillaRoot, &levelRenderer->Blocks());
                 auto candidate = std::make_unique<ui::Hud>();
-                candidate->SetJavaStyle(true);
+                candidate->SetJavaStyle(!replay::TheViewer().on);
                 if (candidate->Initialize(*renderer, vanillaRoot, paths::DataDir(), !vanillaUi)) {
                     candidate->Overlay().SetImageSource(ui::LoadFormImage);
                     hudBootstrap = !candidate->HasLevelUi();
@@ -772,9 +774,13 @@ namespace perlin::screen {
             DrawJavaMap(*live, fbW, fbH);
         hud->Render();
         drawModGfx(fbW, fbH, false);
+        const bool viewed = replay::TheViewer().on;
         const bool creativeUi =
-            hudState.mode == ui::GameMode::Creative || PERLIN_ENV("PERLIN_PREVIEW_CREATIVE");
-        if (inventory.IsOpen() && dollSelf && !inventory.workbench && !inventory.horse && !inventory.chest &&
+            !viewed && (hudState.mode == ui::GameMode::Creative || PERLIN_ENV("PERLIN_PREVIEW_CREATIVE"));
+        const entity::Entity* inside = viewed                             ? replay::TheViewer().InOwnInventory()
+                                       : inventory.IsOpen() && dollSelf ? &*dollSelf
+                                                                        : nullptr;
+        if (inside && !inventory.workbench && !inventory.horse && !inventory.chest &&
             (!creativeUi || inventory.creative.dollVisible)) {
             const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
             const bool creativeDoll = creativeUi;
@@ -787,7 +793,7 @@ namespace perlin::screen {
                         centerY = creativeDoll ? py + 27.5f : py + 43.0f;
             const float f = std::atan((centerX - inventory.mouseX) / 40.0f),
                         g = std::atan((centerY - inventory.mouseY) / 40.0f);
-            entity::Entity doll = *dollSelf;
+            entity::Entity doll = *inside;
             doll.runtimeId = 0xFFFFFFFFFFFF0002ull;
             doll.pos = {0.0, 0.0, 0.0};
             doll.yaw = f * 20.0f * 1.0f;

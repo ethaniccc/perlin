@@ -4,6 +4,7 @@
 #include <numbers>
 #include <cmath>
 #include "client/features/worldview/GameTick.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "util/Env.hpp"
 
@@ -37,7 +38,11 @@ namespace perlin::worldview {
         }
         if (f.localPaused)
             return; // No accumulated catch-up ticks after leaving the menu.
-        tickDebt += dt * 20.0f;
+        replay::Viewer& viewer = replay::TheViewer();
+        tickDebt += (viewer.on ? viewer.frameSeconds : dt) * 20.0f;
+        // A paused replay has no ticks, and the hand changes in one.
+        if (viewer.Watching() && viewer.HandIsOld())
+            tickDebt = 1.0 + viewer.frameSeconds * 20.0;
         while (tickDebt >= 1.0) {
             tickDebt -= 1.0;
             blockLight.Tick();
@@ -142,6 +147,8 @@ namespace perlin::worldview {
                     if (!handIn.javaEdition && consumable)
                         handIn.consumeTicks = previewUse ? handRenderer.EatTicks() : acceptedUse;
                 }
+                if (viewer.Watching())
+                    viewer.Tick(handIn, handRenderer, modHost.ModHand(), {camera.x, camera.y, camera.z});
                 modHost.HandTickHook(abi::Event::BeforeHandTick);
                 handRenderer.Tick(handIn, modHost.ModHand());
                 modHost.HandTickHook(abi::Event::AfterHandTick);

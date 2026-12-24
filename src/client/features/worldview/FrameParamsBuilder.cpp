@@ -5,6 +5,7 @@
 #include "client/systems/hand/JumpTilt.hpp"
 #include "client/systems/renderer/WeatherVisuals.hpp"
 #include "client/features/worldview/FrameParamsBuilder.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "client/ui/GuiScale.hpp"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/constants.hpp>
@@ -117,10 +118,12 @@ namespace perlin::worldview {
         const bool bedrockHands = !anim::ClassicFirstPerson(options.bedrockAnimations);
         const bool firstPersonEffects = live && playerEffects && !f.bedrockSleepTime &&
                                         camera.mode == PerspectiveMode::FirstPerson &&
-                                        !modHost.CameraDetachActive();
+                                        !modHost.CameraDetachActive() &&
+                                        (!replay::TheViewer().on || replay::TheViewer().Watching());
         if (firstPersonEffects) {
-            const auto& bob = player.Bob();
-            const float alpha = player.PartialTick();
+            const auto& viewer = replay::TheViewer();
+            const auto& bob = viewer.on ? viewer.bob : player.Bob();
+            const float alpha = viewer.on ? partial : player.PartialTick();
             if (hand.viewBobbing) {
                 cameraBob = BobViewMatrix(bob, alpha, hand.bobStrength);
                 handBob = cameraBob;

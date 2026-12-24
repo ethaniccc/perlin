@@ -195,6 +195,8 @@ namespace perlin {
                 args.secure = true;
             else if (arg == "--accept-eula")
                 args.acceptEula = true;
+            else if (arg == "--viewer")
+                args.viewer = true;
             else if (arg == "--stun" && i + 1 < argc)
                 args.stun = argv[++i];
             else if (arg == "--benchmark") {

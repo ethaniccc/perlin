@@ -1,3 +1,4 @@
+#include "client/features/replay/Viewer.hpp"
 #include "client/screen/screens/inventory/CreativeScroll.hpp"
 #include "client/screen/screens/books/BookLayout.hpp"
 #include "client/systems/text/McFont.hpp"
@@ -18,6 +19,7 @@
 #include "util/Platform.hpp"
 #include "util/Log.hpp"
 #include <optional>
+#include <utility>
 
 namespace perlin::screen {
     void InventoryScreen::ApplyServerOptions(GameSession& live) {
@@ -48,8 +50,34 @@ namespace perlin::screen {
     }
 
     Claim InventoryScreen::Update(Frame& frame) {
-        UpdateInventory(frame.hud, frame.live, frame.fbW, frame.fbH);
+        if (replay::TheViewer().on)
+            ShowWatched(frame.hud, frame.fbW, frame.fbH);
+        else
+            UpdateInventory(frame.hud, frame.live, frame.fbW, frame.fbH);
         return Claim::None;
+    }
+
+    void InventoryScreen::ShowWatched(ui::Hud& hud, int fbW, int fbH) {
+        const auto& watched = replay::TheViewer().hud;
+        if (!watched || !watched->screen) {
+            this->drawnFor = {-1, 0, 0};
+            if (hud.Overlay().HasOverlay())
+                hud.Overlay().ClearOverlay();
+            return;
+        }
+        const auto [scale, guiW, guiH] = ui::OverlayViewport(hud, fbW, fbH);
+        const std::array wanted{replay::TheViewer().huds, guiW, guiH};
+        if (std::exchange(this->drawnFor, wanted) != wanted) {
+            ui::InventoryView view;
+            replay::TheViewer().FillScreen(view);
+            ui::PointAtHovered(view, guiW, guiH);
+            this->mouseX = view.mouseX;
+            this->mouseY = view.mouseY;
+            std::string error;
+            hud.Overlay().SetOverlay(ui::BuildInventoryScreen(view, guiW, guiH), error);
+        }
+        hud.Overlay().MouseMove(this->mouseX, this->mouseY);
+        hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
     }
 
     void InventoryScreen::UpdateInventory(ui::Hud& hud, GameSession* live, int fbW, int fbH) {

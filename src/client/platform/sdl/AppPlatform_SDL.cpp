@@ -5,6 +5,7 @@
 #include "util/BuildTitle.hpp"
 #include <algorithm>
 #include "client/platform/sdl/AppPlatform_SDL.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "client/platform/WindowSize.hpp"
 #include "client/platform/sdl/DesktopEntry.hpp"
 #include "client/platform/sdl/CursorCapturePolicy.hpp"
@@ -169,6 +170,8 @@ void AppPlatform_SDL::SetTitle(const std::string& title) {
 }
 
 bool AppPlatform_SDL::WindowFocused() const {
+    if (perlin::replay::TheViewer().on)
+        return true;
 #ifdef PERLIN_UWP
     return !backgrounded.load() && uwpFocused.load();
 #elif defined(PERLIN_MOBILE)

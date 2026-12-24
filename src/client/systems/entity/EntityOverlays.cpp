@@ -56,7 +56,7 @@ namespace perlin::entity {
     using molang::Value;
 
     void EntityRenderer::QueueHitboxes(const std::vector<Entity>& entities, const FrameIn& in) {
-        const uint32_t white = 0xFFFFFFFFu, red = 0xFF0000FFu, blue = 0xFFFF0000u;
+        const uint32_t white = 0xFFFFFFFFu, red = 0xFF0000FFu, blue = 0xFFFF0000u, pale = 0xFFFFC46Bu;
         for (const Entity& e : entities) {
             if (e.HiddenByMetadata() || (e.isSelf && in.firstPerson))
                 continue;
@@ -65,8 +65,8 @@ namespace perlin::entity {
             const double yawDeg = v != views.end() ? v->second->yaw : e.yaw;
             const auto [w, h] = HitBox(e);
             const double half = w * 0.5;
-            AddBox({pos.x - half, pos.y, pos.z - half}, {pos.x + half, pos.y + h, pos.z + half}, white, 1.0f);
-            if (!e.isPlayer)
+            AddBox({pos.x - half, pos.y, pos.z - half}, {pos.x + half, pos.y + h, pos.z + half}, e.opacity < 1.0f ? pale : white, 1.0f);
+            if (!e.isPlayer || e.opacity < 1.0f)
                 continue;
             const double eye = pos.y + (e.Has(flag::Sneaking) ? 1.27 : 1.62);
             AddBox({pos.x - half, eye - 0.01, pos.z - half}, {pos.x + half, eye + 0.01, pos.z + half}, red,

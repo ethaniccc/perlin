@@ -86,6 +86,11 @@ namespace perlin {
         void RebindLevel(Level* level) {
             lastLevel = level;
             lastClear = level ? level->clearCounter.load() : 0;
+            // The jobs that still run read the world from before, which has no chunks left, so their columns are drawn again.
+            for (const auto& [pos, cancelled] : inFlight) {
+                cancelled->store(true, std::memory_order_relaxed);
+                meshKey.erase(pos);
+            }
         }
         void Render(const Frustum& frustum, float camX, float camZ);
         void TickAnimation(uint64_t step);

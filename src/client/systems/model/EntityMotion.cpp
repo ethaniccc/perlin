@@ -4,6 +4,7 @@
 #include <cmath>
 #include "client/systems/model/EntityTracker.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
+#include "client/systems/model/Smoothing.hpp"
 #include "util/Angles.hpp"
 #include "util/SimClock.hpp"
 
@@ -204,7 +205,7 @@ namespace perlin::entity {
                                   pitch,
                                   yaw,
                                   headYaw,
-                                  ticks >= 4 ? static_cast<int>(std::min<uint64_t>(ticks, 1000)) : 3,
+                                  ticks >= 4 ? static_cast<int>(std::min<uint64_t>(ticks, 1000)) : smoothingTicks,
                                   forceCompletion};
             const glm::dvec3 jump = next - e.pos;
             const bool farTeleport =
@@ -263,7 +264,7 @@ namespace perlin::entity {
                 return;
             }
 
-            if (kind == EntityTracker::MoveKind::Place || farTeleport || !e.ticked) {
+            if (kind == EntityTracker::MoveKind::Place || farTeleport || !e.ticked || to.steps == 0) {
                 e.projCorrection = glm::dvec3(0.0);
                 e.projHaveServer = IsProjectile(e);
                 e.projLastServer = next;

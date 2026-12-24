@@ -24,6 +24,9 @@ namespace perlin::replay {
                 now = ms;
             }
         }
+        double Now() const {
+            return now;
+        }
         double Partial() const {
             return std::clamp(1.0 - (next - now) / tickMs, 0.0, 1.0);
         }

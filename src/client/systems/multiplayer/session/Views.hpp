@@ -159,6 +159,9 @@ namespace perlin::session {
         int32_t data = 0;
         std::string name;
         std::string molang;
+        // The entity that the emitter moves with, or 0, and where the emitter is from the feet of it.
+        uint64_t actor = 0;
+        glm::dvec3 offset{0.0};
         std::optional<java::ParticleBurst> javaBurst;
         std::optional<uint32_t> javaCriticalTarget;
     };

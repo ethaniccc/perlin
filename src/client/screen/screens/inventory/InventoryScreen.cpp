@@ -826,6 +826,18 @@ namespace perlin::ui {
         return doc;
     }
 
+    void PointAtHovered(InventoryView& v, int guiW, int guiH) {
+        const int addr = InventoryAddrFromId(v.hoveredId);
+        int x = InventoryPanelW(v) / 2, y = InventoryPanelH(v) + 12;
+        gJavaKind = v.javaKind;
+        gBrewingFuelSlot = v.java1122 || v.java1201;
+        if (addr >= 0)
+            InventorySlotPos(addr, x, y, v.workbench, v.chestRows);
+        gJavaKind = -1;
+        v.mouseX = static_cast<float>(InventoryPanelX(v, guiW) + x + 9);
+        v.mouseY = static_cast<float>((guiH - InventoryPanelH(v)) / 2 + y + 9);
+    }
+
     void AddInventoryCursor(SceneBuilder& b, const InventoryView& v) {
         if (v.cursor.Empty())
             return;

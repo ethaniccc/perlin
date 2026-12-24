@@ -22,6 +22,8 @@ namespace perlin {
         bool exportRequested = false;
         bool keepRunning = false;
         std::string replayPath;
+        // A replay player inside another web page, which has the controls.
+        bool viewer = false;
         std::string worldPath;
         // --size: the window's initial size, or the offscreen render size with --headless. 0 = default.
         int width = 0;

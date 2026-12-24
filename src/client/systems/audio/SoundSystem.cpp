@@ -399,8 +399,8 @@ namespace perlin::audio {
         // A handle, seek, or loop requires a real voice immediately. Java
         // hurt sounds also use the return value to select a missing-file fallback.
         const bool oneShot = !playback.distinct && !playback.loopCount && !playback.positionSeconds &&
-                             !playback.immediate && definition != "game.player.hurt" &&
-                             definition != "game.player.die";
+                             !playback.immediate &&
+                             (!javaMode || (definition != "game.player.hurt" && definition != "game.player.die"));
         bool deferred = false;
         if (background && oneShot && !cache.contains(cacheKey)) {
             if (!decoding.contains(cacheKey)) {

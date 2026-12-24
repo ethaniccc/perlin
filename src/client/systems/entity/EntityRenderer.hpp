@@ -34,6 +34,9 @@ namespace perlin::ui {
 namespace perlin::entity {
     class EntityRenderer {
     public:
+        // Set in the id of a see-through copy, whose other bits are the id of its entity.
+        static constexpr uint64_t kCopyId = 1ull << 62;
+
         EntityRenderer();
         ~EntityRenderer();
         void Initialize(RenderContext& renderer);
@@ -199,6 +202,8 @@ namespace perlin::entity {
         };
         SceneCounts Render(const std::vector<Entity>& entities, const FrameIn& in,
                            std::span<const Entity> sceneActors = {});
+        // Moves the bodies, legs and swings on to the time of the frame without drawing them.
+        void AdvanceViews(std::span<const Entity> entities, const FrameIn& in);
         void RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in);
         uint32_t MapTexture(int64_t id, int width, int height, const std::vector<uint32_t>& pixels,
                             uint64_t revision);
@@ -285,7 +290,7 @@ namespace perlin::entity {
         void Draw(const Entity& e, const View& v, std::span<const Layer> layers, float scale,
                   const FrameIn& in, const FrameIn::ModStyle* style = nullptr);
         const FpState* fp = nullptr;
-        bool shadowOnlyPass = false;
+        bool shadowOnlyPass = false, depthOnlyPass = false;
         void DrawModMeshes(const FrameIn& in);
         void DrawAttachedMeshes(const std::vector<Entity>& entities, const FrameIn& in);
         const glm::mat4* fpModel = nullptr;
@@ -346,6 +351,8 @@ namespace perlin::entity {
             bool sneaking = false;
             std::string badgeName;
             bool javaEdition = false;
+            // The part of the way from the camera to its place at which it is drawn, with its size made smaller by the same factor.
+            float nearer = 1.0f;
         };
         std::vector<Tag> tags;
         std::vector<NametagLayout> tagLayouts;

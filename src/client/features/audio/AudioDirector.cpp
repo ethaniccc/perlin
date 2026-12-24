@@ -1,4 +1,5 @@
 #include "client/features/audio/AudioDirector.hpp"
+#include "client/features/replay/Viewer.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -69,6 +70,9 @@ namespace perlin::audio {
 
     void AudioDirector::DispatchRequests(GameSession& live) {
         for (const GameSession::SoundRequest& r : live.TakeSounds()) {
+            // A recording has what entities were heard to do as sounds of its own.
+            if (replay::TheViewer().on && r.kind == GameSession::SoundRequest::Kind::Level && !r.entityType.empty())
+                continue;
             const glm::dvec3 at(r.x, r.y, r.z);
             if (deps.noteSound)
                 deps.noteSound(r);
@@ -217,7 +221,9 @@ namespace perlin::audio {
         const std::string root = deps.vanillaRoot();
         deps.sounds.SetJavaMode(live && live->IsJava());
         deps.sounds.Configure(root, deps.packDirectories(),
-                              deps.packAssets ? deps.packAssets() : SoundSystem::PackAssets{});
+                              replay::TheViewer().on ? replay::PageSounds()
+                              : deps.packAssets      ? deps.packAssets()
+                                                     : SoundSystem::PackAssets{});
         UpdateListener(live);
         deps.sounds.PumpPending();
         const Camera& c = deps.camera;
@@ -227,7 +233,8 @@ namespace perlin::audio {
         });
         if (live) {
             DispatchRequests(*live);
-            UpdateMovement(*live, dt);
+            if (!replay::TheViewer().on)
+                UpdateMovement(*live, dt);
         }
         UpdateSubtitles();
     }

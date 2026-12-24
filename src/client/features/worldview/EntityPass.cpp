@@ -1,6 +1,7 @@
 #include "client/systems/config/UiExperiments.hpp"
 #include "client/systems/blocks/JavaGrass.hpp"
 #include "client/features/worldview/EntityPass.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "client/features/worldview/ParticleBlockCache.hpp"
 #include "client/features/worldview/SleepingBed.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
@@ -108,6 +109,15 @@ namespace perlin::worldview {
         const bool firstPerson = camera.mode == PerspectiveMode::FirstPerson && !cameraDetached;
         if (live || !firstPerson || PERLIN_ENV("PERLIN_PREVIEW_SELF"))
             entities.push_back(BuildSelfEntity(f));
+        std::vector<entity::Entity> watched;
+        if (auto& viewer = replay::TheViewer(); viewer.on) {
+            viewer.Place(entities);
+            std::erase_if(entities, [&](const entity::Entity& e) {
+                if (viewer.Watching() && e.runtimeId == viewer.player.runtimeId)
+                    watched.push_back(e);
+                return e.isSelf || (viewer.Watching() && e.runtimeId == viewer.player.runtimeId);
+            });
+        }
         FilterEntitiesForReplay(entities);
         if (live && live->IsJava() && cameraDetached && live->javaWorld.CameraEntity()) {
             auto eid = live->javaWorld.CameraEntity();
@@ -116,6 +126,8 @@ namespace perlin::worldview {
             });
         }
         entity::EntityRenderer::FrameIn ein = BuildEntityFrameIn(f, firstPerson);
+        // The body of the watched player goes on unseen, for when the camera leaves its eyes.
+        entityRenderer.AdvanceViews(watched, ein);
         AttachBlockCracks(f, ein);
         AttachEntityLighting(f, entityLevel, ein);
         TickParticles(f, entityLevel, ein, entities);
@@ -239,6 +251,7 @@ namespace perlin::worldview {
         self.mainHandAux = held.aux;
         self.mainHandHeadTexture = held.headTexture;
         self.mainHandCrossbow = held.crossbow;
+        self.mainHandEnchanted = held.enchanted;
         if (live && options.bedrockAnimations && bedrock::FindSpear(held.name))
             self.spearRecoil = live->Entities().LocalSpearRecoil(held.name, heldSlot);
         for (int i = 0; i < 4; i++) {
@@ -253,6 +266,7 @@ namespace perlin::worldview {
         self.offHandAux = hudState.offhand.aux;
         self.offHandHeadTexture = hudState.offhand.headTexture;
         self.offHandCrossbow = hudState.offhand.crossbow;
+        self.offHandEnchanted = hudState.offhand.enchanted;
         if (live && options.bedrockAnimations && bedrock::FindSpear(self.offHand))
             self.offhandSpearRecoil = live->Entities().LocalSpearRecoil(self.offHand, inventory::kOffhand);
         {
@@ -385,7 +399,7 @@ namespace perlin::worldview {
         }
         ein.ownNametag = options.thirdPersonNametag;
         ein.ownLeftHanded = options.hand.leftHanded;
-        ein.nametags = options.showHud || replayCtl.Playing();
+        ein.nametags = (options.showHud || replayCtl.Playing()) && replay::TheViewer().nametags;
         ein.nametagBackground = options.nametagBackground;
         ein.nametagShadow = options.nametagShadow;
         ein.perlinBadges = options.perlinBadges;
@@ -452,7 +466,7 @@ namespace perlin::worldview {
                 fh > 0 ? 2.0f * std::tan(glm::radians(camera.fov) * 0.5f) / static_cast<float>(fh) : 0.0f;
             ein.lineWidthPx = std::max(2.5f, static_cast<float>(fw) / 1920.0f * 2.5f);
             ein.chunkBorders = debugOverlay.state.chunkBorders;
-            ein.hitboxes = debugOverlay.state.hitboxes;
+            ein.hitboxes = debugOverlay.state.hitboxes || replay::TheViewer().hitboxes;
             ein.playerPos = glm::dvec3(camera.x, camera.y - 1.62, camera.z);
         }
         if (preview && previewLevel && PERLIN_ENV("PERLIN_PREVIEW_AIM")) {
@@ -524,7 +538,7 @@ namespace perlin::worldview {
             return crack;
         };
         if (live)
-            for (const auto& c : live->Cracks()) {
+            for (const auto& c : replay::TheViewer().on ? replay::TheViewer().cracks : live->Cracks()) {
                 bool present = false;
                 const uint16_t cur = live->NetLevel().GetBlock(c.x, c.y, c.z, present);
                 if (present && cur == 0)
@@ -788,9 +802,11 @@ namespace perlin::worldview {
         dataWorld.solid = pw.solid;
         dataWorld.light = pw.light;
         dataWorld.lightLevels = pw.lightLevels;
-        if (bedrockParticles != options.BedrockRendering() ||
+        // A replay always has the particles of the pack, whatever style the world is drawn in.
+        const bool wanted = options.BedrockRendering() || replay::TheViewer().on;
+        if (bedrockParticles != wanted ||
             std::chrono::steady_clock::now() - dataParticleCheck > std::chrono::seconds(2)) {
-            bedrockParticles = options.BedrockRendering();
+            bedrockParticles = wanted;
             dataParticleCheck = std::chrono::steady_clock::now();
             auto dirs = serverPacks.Directories();
             if (bedrockParticles && !uiAssets.VanillaRoot().empty())
@@ -798,9 +814,9 @@ namespace perlin::worldview {
             dataParticles.Configure(dirs);
         }
         dataParticles.PollConfiguration();
-        if (live) {
+        const auto spawn = [&](const std::vector<GameSession::ParticleEvent>& events) {
             size_t javaBudget = 4096;
-            for (const GameSession::ParticleEvent& pe : live->TakeParticles()) {
+            for (const GameSession::ParticleEvent& pe : events) {
                 if (pe.javaCriticalTarget) {
                     const auto id = *pe.javaCriticalTarget;
                     entity::Entity target;
@@ -826,7 +842,7 @@ namespace perlin::worldview {
                 if (pe.event == 0) {
                     if (player.Gliding() && pe.name.contains("firework"))
                         continue;
-                    if (!dataParticles.Spawn(pe.name, at, pe.molang))
+                    if (!dataParticles.Spawn(pe.name, at, pe.molang, {}, pe.actor, pe.offset))
                         particles.SpawnNamed(pe.name, at);
                 } else if (bedrockParticles && (!ui::UiExperiments() || options.packParticles) &&
                            dataParticles.SpawnBedrockEvent(pe.event, at, pe.data)) {
@@ -848,7 +864,19 @@ namespace perlin::worldview {
                     particles.SpawnLevelEvent(pe.event, at, pe.data);
                 }
             }
+        };
+        replay::Viewer& viewer = replay::TheViewer();
+        if (viewer.TakeParticleEnd()) {
+            particles.Clear();
+            dataParticles.Clear();
         }
+        for (const auto& events : viewer.TakeUnseenParticles()) {
+            spawn(events);
+            particles.Tick(pw, glm::dvec3(camera.x, camera.y, camera.z));
+            dataParticles.Update(0.05f, dataWorld);
+        }
+        if (live)
+            spawn(live->TakeParticles());
 
         for (const auto& request : entityRenderer.TakeParticleRequests())
             if (request.levelEvent != 0)
@@ -867,13 +895,22 @@ namespace perlin::worldview {
                         particles.Destroy(bx, by, bz, id);
                 }
             }
-        particleClock += f.localPaused ? 0.0f : std::min(dt, 0.25f);
+        // The particles of a replay go at the speed of the replay.
+        const float passed = viewer.on ? static_cast<float>(viewer.frameSeconds) : f.localPaused ? 0.0f : dt;
+        particleClock += std::min(passed, 0.25f);
         frame::ProfileScope particleScope(frame::Profiler::Particles);
         for (int steps = 0; particleClock >= 0.05 && steps < 5; steps++, particleClock -= 0.05)
             particles.Tick(pw, glm::dvec3(camera.x, camera.y, camera.z));
         if (particleClock > 0.2)
             particleClock = 0;
-        dataParticles.Update(f.localPaused ? 0.0f : std::min(dt, 0.1f), dataWorld);
+        dataParticles.Follow([&](uint64_t actor, glm::dvec3& feet) {
+            const auto it = std::ranges::find(entities, actor, &entity::Entity::runtimeId);
+            if (it == entities.end())
+                return false;
+            feet = it->InterpolatedPosition(ein.partialTick);
+            return true;
+        });
+        dataParticles.Update(std::min(passed, 0.1f), dataWorld);
         particleQuads.clear();
         pw.frustum = ein.frustum;
         particles.Collect(static_cast<float>(particleClock / 0.05), pw, particleQuads,

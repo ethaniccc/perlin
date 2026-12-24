@@ -1,6 +1,7 @@
 #include "client/ui/GuiViewport.hpp"
 #include "util/Version.hpp"
 #include "client/features/replay/Studio.hpp"
+#include "client/features/replay/Viewer.hpp"
 
 #include "client/systems/i18n/Lang.hpp"
 #include "client/systems/bindings/Keys.hpp"
@@ -131,6 +132,7 @@ namespace perlin::replay {
         entityRenderer.ResetReplayViews();
         SimClock::EnterVirtual();
         replayTickClock.Reset(0);
+        TheViewer().playedMs = -1e9;
         replayActorDelta = 0.0f;
         replayWorldFromMs = 0;
         MakeSession();
@@ -144,6 +146,8 @@ namespace perlin::replay {
         editorUi.inspectorTab = timeline.camera.empty() && timeline.media.empty() ? 3 : 0;
         editorUi.open = true;
         editorUi.openedAt = Clock::now();
+        if (TheViewer().on)
+            editorUi.open = false;
         replayUi.menuOpen = false;
         replayCtl.Seek(0);
         replayCtl.SetPaused(true);
@@ -181,6 +185,8 @@ namespace perlin::replay {
     }
 
     void Studio::PrepareCameraInput(bool focused) {
+        if (TheViewer().on)
+            return;
         auto& u = replayUi;
         u.focused = focused;
         const bool panel = exportUi.open || kfUi.open;
@@ -235,7 +241,8 @@ namespace perlin::replay {
         replayActorDelta = 0.0f;
         if (!replayCtl.Playing() || !session || !session->IsReplay())
             return;
-        if (replayCtl.NeedsRestart()) {
+        const bool restarted = replayCtl.NeedsRestart();
+        if (restarted) {
             replayCtl.ClearRestart();
             const int64_t epoch = static_cast<int64_t>(replayCtl.SeekTargetMs()) / 1000;
             bool keepWorld =
@@ -263,6 +270,9 @@ namespace perlin::replay {
         }
         GameSession* s = session.get();
         const double before = replayCtl.TimeMs();
+        if (restarted)
+            TheViewer().playedMs = -1e9;
+        const double jumpTo = TheViewer().on && replayCtl.SeekPending() ? replayCtl.SeekTargetMs() : 1e12;
         double dtMs = host.LoadingDone() ? static_cast<double>(dt) * 1000.0 : 0.0;
         if (exportJob.active)
             dtMs = host.LoadingDone() && !replayCtl.SeekPending()
@@ -288,16 +298,21 @@ namespace perlin::replay {
                 s->InjectIncoming(r.id, r.body);
             },
             exportJob.active ? 0.0 : (replayCtl.CatchingUp() ? 20.0 : 6.0),
-            [this, s](double atMs) {
+            [this, s, jumpTo](double atMs) {
                 replayTickClock.AdvanceTo(
                     atMs,
                     [](double ms) {
                         SimClock::Advance(ms);
                     },
-                    [s] {
+                    [this, s, jumpTo] {
                         s->Entities().TickInterpolation();
+                        if (replayTickClock.Now() >= jumpTo - Viewer::kUnseenMs)
+                            TheViewer().PlayUnseen(*s, entityRenderer, options.bedrockAnimations, replayTickClock.Now());
                     });
             });
+        // Nobody hears what a jump went past.
+        if (jumpTo < 1e12)
+            s->TakeSounds();
         replayActorDelta = static_cast<float>(std::clamp((replayCtl.TimeMs() - before) / 1000.0, 0.0, 0.25));
 
         const replay::Pose rec = replayCtl.InterpolatedPose();
@@ -334,6 +349,27 @@ namespace perlin::replay {
                 replayUi.fovOverride = kp.fov;
                 replayUi.camInit = true;
             }
+        }
+        if (Viewer& viewer = TheViewer(); viewer.on) {
+            viewer.seeking = replayCtl.SeekPending();
+            const double passed = replayCtl.TimeMs() - viewer.playedMs;
+            viewer.frameSeconds = viewer.seeking ? 0.0 : std::clamp(passed / 1000.0, 0.0, 0.25);
+            entity::Entity followed;
+            const bool known = viewer.view.followed > 0 && s->Entities().Find(static_cast<uint64_t>(viewer.view.followed), followed);
+            if (AskPageForView(replayCtl.TimeMs(), replayCtl.DurationMs(), host.LoadingDone(), replayCtl.Paused(), replayCtl.SeekPending(), known ? &followed : nullptr, replayTickClock.Partial(), viewer.stood, viewer.view)) {
+                camera.x = static_cast<float>(viewer.view.x);
+                camera.y = static_cast<float>(viewer.view.y);
+                camera.z = static_cast<float>(viewer.view.z);
+                camera.yaw = static_cast<float>(viewer.view.yaw) + 90.0f;
+                camera.pitch = std::clamp(static_cast<float>(-viewer.view.pitch), -89.99f, 89.99f);
+                replayUi.fovOverride = static_cast<float>(viewer.view.fov);
+                replayUi.camInit = true;
+            }
+            if (!viewer.seeking) {
+                viewer.playedMs = replayCtl.TimeMs();
+                viewer.Follow(s, passed > 250.0);
+            }
+            replayCtl.cameraMode = viewer.Watching() ? CameraMode::Follow : CameraMode::Free;
         }
         const bool flyEnabled =
             replayCtl.cameraMode == replay::CameraMode::Free ||

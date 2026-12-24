@@ -5,6 +5,7 @@
 #include "client/application/PerlinInternal.hpp"
 #include "client/systems/resources/ThemeFontCache.hpp"
 #include "client/application/LaunchOverrides.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "client/systems/storage/CacheStorage.hpp"
 #include "client/services/update/Updater.hpp"
 #include "network/Featured.hpp"
@@ -169,6 +170,11 @@ namespace perlin {
     }
 
     void Perlin::StartInitialScreen() {
+        if (args.viewer) {
+            replay::TheViewer().on = true;
+            replay::TheViewer().studio = &replayStudio;
+            return;
+        }
         if (!args.replayPath.empty())
             return;
         if (!PERLIN_ENV("PERLIN_PREVIEW")) {
@@ -220,7 +226,7 @@ namespace perlin {
             onlineThisRun = true;
             options.Save();
         }
-        if (args.replayPath.empty() && (!args.headless || args.login || !args.server.empty()))
+        if (args.replayPath.empty() && !args.viewer && (!args.headless || args.login || !args.server.empty()))
             PrewarmSignIn();
 
         platform->StartupProgress(ui::StartupStage::SignIn);
@@ -237,14 +243,14 @@ namespace perlin {
         Log("performance", "logical_cpus={} frame_workers={} vsync={} foreground_cap={}", HardwareThreads(),
             workers->Size(), options.vsync, options.EffectiveFpsCap());
         connectionWorker = std::make_unique<ThreadPool>(1, false, "perlin-connect");
-        if (!args.headless && args.replayPath.empty() && args.server.empty() && args.worldPath.empty() &&
+        if (!args.headless && !args.viewer && args.replayPath.empty() && args.server.empty() && args.worldPath.empty() &&
             !PERLIN_ENV("PERLIN_PREVIEW")) {
             Accounts().BackfillGamertags(Clock::now());
             serverBrowser.RefreshFeatured(false);
         }
         platform->StartupProgress(ui::StartupStage::Workers);
         StartAssetDownloads();
-        if (!args.headless)
+        if (!args.headless && !args.viewer)
             BuildDiscordService();
         platform->StartupProgress(ui::StartupStage::Services);
         RegisterScreens();

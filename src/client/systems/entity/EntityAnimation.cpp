@@ -122,7 +122,8 @@ namespace perlin::entity {
 
     // Isolated to one view. Effects, input callbacks and draws stay in actor order.
     bool EntityRenderer::AdvanceView(const Entity& e, View& v, const FrameIn& in) {
-        const float dt = std::clamp(in.dt, in.replay ? 0.0f : 0.001f, 0.25f);
+        // A jump advances the views up to a moment inside the frame, so a replay counts from there.
+        const float dt = std::clamp(in.replay && v.init ? static_cast<float>(in.time - v.now) : in.dt, in.replay ? 0.0f : 0.001f, 0.25f);
         v.dt = dt;
         if (v.init && (in.time < v.now || in.time - v.now > 0.25)) {
             v.init = false;

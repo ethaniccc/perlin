@@ -291,6 +291,13 @@ namespace perlin::ui {
             a.Push(N(survival ? -23 : -26));
             return set(std::move(a));
         }
+        if (name == "#item_name_text_offset"sv) {
+            // Bedrock's client puts the name of the held item this far above the hotbar, or above the hearts in survival.
+            json::Value a = json::Value::MakeArray();
+            a.Push(N(0));
+            a.Push(N(-18));
+            return set(std::move(a));
+        }
         if (name == "#item_text"sv)
             return set(json::Value(s.itemName));
         if (name == "#item_name_alpha"sv)

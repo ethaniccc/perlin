@@ -73,15 +73,14 @@ namespace perlin {
             if (const auto it = game.inventoryState.itemNames.find(p.item.networkId);
                 p.item.networkId != 0 && it != game.inventoryState.itemNames.end())
                 name = it->second;
-            const CrossbowState crossbow = name == "minecraft:crossbow"
-                                               ? game.inventoryState.ConvertItemStack(p.item).crossbow
-                                               : CrossbowState{};
+            const auto item = game.inventoryState.ConvertItemStack(p.item);
+            const int64_t color = item.hasColor ? static_cast<int64_t>(item.color & 0xFFFFFFu) : -1;
             if (static_cast<int>(p.windowId) == 119)
                 game.entities.SetOffHand(p.runtimeEntityId, name, static_cast<int>(p.item.metadata), {},
-                                         crossbow);
+                                         item.crossbow, item.enchanted, color);
             else
                 game.entities.SetHeld(p.runtimeEntityId, name, static_cast<int>(p.item.metadata), {},
-                                      crossbow);
+                                      item.crossbow, item.enchanted, color);
         });
 
         game.On<MobArmorEquipmentPacket>([&game](const MobArmorEquipmentPacket& p) {
@@ -160,9 +159,14 @@ namespace perlin {
                 pe.name = p.actionId == AnimatePacketActionId::CriticalHit
                               ? "minecraft:critical_hit_emitter"
                               : "minecraft:magic_critical_hit_emitter";
+                // The game puts it at the eyes of a player, and at the top of any other entity.
+                pe.actor = p.runtimeEntityId;
+                pe.offset.y = e.isPlayer ? entity::kPlayerEye : e.boxHeight;
                 pe.x = e.pos.x;
-                pe.y = e.pos.y + 1.0;
+                pe.y = e.pos.y + pe.offset.y;
                 pe.z = e.pos.z;
+                if (p.data > 0.0f)
+                    pe.molang = R"({"variable.particle_count":)" + std::to_string(static_cast<int>(p.data)) + "}";
                 game.PushParticle(std::move(pe));
             }
         });
@@ -332,6 +336,15 @@ namespace perlin {
             pe.x = p.position.x;
             pe.y = p.position.y;
             pe.z = p.position.z;
+            // With an entity, the position is one from its feet.
+            entity::Entity e;
+            if (p.entityId != -1 && game.entities.FindUnique(p.entityId, e)) {
+                pe.actor = e.runtimeId;
+                pe.offset = {pe.x, pe.y, pe.z};
+                pe.x += e.pos.x;
+                pe.y += e.pos.y;
+                pe.z += e.pos.z;
+            }
             game.PushParticle(std::move(pe));
         });
 

@@ -325,8 +325,10 @@ namespace perlin::particle {
         if (const Json* c = comp("particle_appearance_billboard")) {
             Vec(c->Find("size"), d.size, 2);
             // Resolve the pack strings once, keeping explicit axis modes ahead of velocity.
+            bool turned = false;
             if (const Json* f = c->Find("facing_camera_mode")) {
                 const auto mode = f->StringOr("rotate_xyz");
+                turned = mode == "lookat_direction";
                 if (mode == "rotate_y" || mode == "lookat_y")
                     d.facing = Def::Facing::Upright;
                 else if (mode == "emitter_transform_xy")
@@ -340,7 +342,7 @@ namespace perlin::particle {
             }
             if (const Json* dj = c->Find("direction")) {
                 if (const Json* m = dj->Find("mode");
-                    m && d.facing == Def::Facing::Camera && m->StringOr("") == "derive_from_velocity")
+                    m && turned && m->StringOr("") == "derive_from_velocity")
                     d.facing = Def::Facing::Direction;
                 if (const Json* m = dj->Find("min_speed_threshold"))
                     d.minSpeed = static_cast<float>(m->NumberOr(0.01));
@@ -377,27 +379,28 @@ namespace perlin::particle {
                 } else if (col->IsObject()) {
                     d.interpolant = Ex(col->Find("interpolant"));
                     if (const Json* g = col->Find("gradient")) {
+                        const auto add = [&](float at, const Json& value) {
+                            Stop stop;
+                            stop.at = at;
+                            if (value.IsArray()) {
+                                Vec(&value, stop.parts.data(), 4);
+                                d.gradient.scripted = true;
+                            } else if (!value.IsString() || !ParseHex(value.StringOrEmpty(), stop.color)) {
+                                return;
+                            }
+                            d.gradient.stops.push_back(std::move(stop));
+                        };
                         if (g->IsObject()) {
-                            for (const auto& [stop, value] : g->ObjectOrEmpty()) {
-                                glm::vec4 rgba;
-                                if (value.IsString() && ParseHex(value.StringOrEmpty(), rgba)) {
-                                    if (const auto at = str::ParseDouble(stop, false))
-                                        d.gradient.stops.emplace_back(static_cast<float>(*at), rgba);
-                                }
-                            }
+                            for (const auto& [stop, value] : g->ObjectOrEmpty())
+                                if (const auto at = str::ParseDouble(stop, false))
+                                    add(static_cast<float>(*at), value);
                         } else if (g->IsArray()) {
-                            for (size_t i = 0; i < g->ArrayOrEmpty().size(); i++) {
-                                glm::vec4 rgba;
-                                if (g->ArrayOrEmpty()[i].IsString() && ParseHex(g->ArrayOrEmpty()[i].StringOrEmpty(), rgba))
-                                    d.gradient.stops.emplace_back(
-                                        g->ArrayOrEmpty().size() > 1
-                                            ? static_cast<float>(i) / static_cast<float>(g->ArrayOrEmpty().size() - 1)
-                                            : 0.0f,
-                                        rgba);
-                            }
+                            const auto& stops = g->ArrayOrEmpty();
+                            for (size_t i = 0; i < stops.size(); i++)
+                                add(stops.size() > 1 ? static_cast<float>(i) / static_cast<float>(stops.size() - 1) : 0.0f, stops[i]);
                         }
                         std::ranges::sort(d.gradient.stops, [](const auto& a, const auto& b) {
-                            return a.first < b.first;
+                            return a.at < b.at;
                         });
                         d.hasGradient = !d.gradient.stops.empty();
                     }
@@ -423,7 +426,7 @@ namespace perlin::particle {
                            constant(d.rotAccel) && constant(d.rotDrag);
         d.constantAppearance = d.curves.empty() && allConstant(d.size) && allConstant(d.uv) &&
                                allConstant(d.uvSize) && allConstant(d.baseUv) && allConstant(d.sizeUv) &&
-                               constant(d.maxFrame) && constant(d.fps) && constant(d.interpolant) &&
+                               constant(d.maxFrame) && constant(d.fps) && constant(d.interpolant) && !d.gradient.scripted &&
                                allConstant(d.color);
         d.valid = true;
         defs[d.identifier] = std::move(d);
@@ -634,16 +637,21 @@ namespace perlin::particle {
     }
 
     bool DataParticles::Spawn(const std::string& identifier, const glm::dvec3& at,
-                              const std::string& molangVariables, const std::string& preScript) {
+                              const std::string& molangVariables, const std::string& preScript,
+                              uint64_t actor, const glm::dvec3& offset) {
         const auto it = defs.find(identifier);
         if (it == defs.end())
             return false;
-        if (emitters.size() > 256)
-            emitters.erase(emitters.begin());
+        if (emitters.size() > 256) {
+            const auto oldest = emitters.front().id;
+            CompactParticleOwners(emitters, particles, ownerRemap, [oldest](const Live& l) { return l.id == oldest; });
+        }
         Live live;
         live.id = nextEmitter++;
         live.e.def = &it->second;
         live.e.origin = at;
+        live.e.actor = actor;
+        live.e.offset = offset;
         for (float& i : live.e.random)
             i = static_cast<float>(Rand());
         if (!molangVariables.empty()) {
@@ -651,10 +659,15 @@ namespace perlin::particle {
             std::string error;
             if (Json::Parse(molangVariables, vars, error)) {
                 const auto take = [&](const std::string& name, const Json& value) {
-                    if (value.IsNumber())
-                        live.e.variables[StripVariable(name)] = molang::Value::Num(value.NumberOr());
-                    else if (const Json* v = value.Find("value"); v && v->IsNumber())
-                        live.e.variables[StripVariable(name)] = molang::Value::Num(v->NumberOr());
+                    const Json* v = value.IsNumber() ? &value : value.Find("value");
+                    if (!v || !v->IsNumber())
+                        return;
+                    // A name such as color.r is a member of the variable color.
+                    const std::string variable = StripVariable(name);
+                    const size_t dot = variable.find('.');
+                    molang::Value& of = live.e.variables[variable.substr(0, dot)];
+                    (dot == std::string::npos ? of : of.MemberRef(molang::Intern(variable.substr(dot + 1)))) =
+                        molang::Value::Num(v->NumberOr());
                 };
                 if (vars.IsObject())
                     for (const auto& [name, value] : vars.ObjectOrEmpty())
@@ -686,6 +699,13 @@ namespace perlin::particle {
         live.e.lifetime = d.activeTime ? d.activeTime->Number(scope) : 10.0;
         emitters.push_back(std::move(live));
         return true;
+    }
+
+    void DataParticles::Follow(const std::function<bool(uint64_t actor, glm::dvec3& feet)>& place) {
+        glm::dvec3 feet;
+        for (Live& live : emitters)
+            if (live.e.actor != 0 && !live.e.done && place(live.e.actor, feet))
+                live.e.origin = feet + live.e.offset;
     }
 
     bool DataParticles::SpawnBedrockEvent(int event, const glm::dvec3& at, int data) {
@@ -1093,7 +1113,7 @@ namespace perlin::particle {
             const Group* group = d.constantAppearance ? nullptr : &groups[p.def];
             const uint32_t row = rowOf[index];
             const bool batched = group && group->batched && !group->scalarLanes[row];
-            if (!d.constantAppearance && !batched)
+            if (!d.constantAppearance && (!batched || d.gradient.scripted))
                 Prepare(scope, emitters[p.emitter].e, &p);
             const auto value = [&](Slot slot, const ExprPtr& e, double fallback) {
                 if (!e)
@@ -1175,15 +1195,22 @@ namespace perlin::particle {
             if (d.hasGradient) {
                 const float t = static_cast<float>(value(Interpolant, d.interpolant, 0.0));
                 const auto& stops = d.gradient.stops;
-                if (t <= stops.front().first) {
-                    c = stops.front().second;
-                } else if (t >= stops.back().first) {
-                    c = stops.back().second;
+                const auto color = [&](const Stop& stop) {
+                    glm::vec4 out = stop.color;
+                    for (int part = 0; part < 4; part++)
+                        if (const ExprPtr& e = stop.parts[static_cast<size_t>(part)])
+                            out[part] = static_cast<float>(e->Number(scope));
+                    return out;
+                };
+                if (t <= stops.front().at) {
+                    c = color(stops.front());
+                } else if (t >= stops.back().at) {
+                    c = color(stops.back());
                 } else {
                     for (size_t i = 0; i + 1 < stops.size(); i++)
-                        if (t >= stops[i].first && t <= stops[i + 1].first) {
-                            const float span = std::max(1e-6f, stops[i + 1].first - stops[i].first);
-                            c = glm::mix(stops[i].second, stops[i + 1].second, (t - stops[i].first) / span);
+                        if (t >= stops[i].at && t <= stops[i + 1].at) {
+                            const float span = std::max(1e-6f, stops[i + 1].at - stops[i].at);
+                            c = glm::mix(color(stops[i]), color(stops[i + 1]), (t - stops[i].at) / span);
                             break;
                         }
                 }

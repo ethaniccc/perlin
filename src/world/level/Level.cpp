@@ -150,9 +150,6 @@ namespace perlin {
         lodOnlyCount = other.lodOnlyCount.load();
         other.lodOnlyCount = 0;
         changeCounter++;
-        for (auto& [pos, chunk] : chunks)
-            chunk.queued = false;
-        dirty.clear();
     }
 
     std::vector<Level::SnapshotCell> Level::SnapshotRegion(int x, int y, int z, uint32_t w, uint32_t h,

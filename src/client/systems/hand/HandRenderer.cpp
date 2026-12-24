@@ -147,11 +147,11 @@ namespace perlin {
 
         const glm::mat4 kMirrorX = glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 1.0f, 1.0f));
 
-        uint32_t PackColor(const glm::vec3& c) {
+        uint32_t PackColor(const glm::vec3& c, float alpha = 1.0f) {
             auto q = [](float x) {
                 return static_cast<uint32_t>(std::clamp(x, 0.0f, 1.0f) * 255.0f + 0.5f);
             };
-            return 0xff000000u | (q(c.b) << 16) | (q(c.g) << 8) | q(c.r);
+            return (q(alpha) << 24) | (q(c.b) << 16) | (q(c.g) << 8) | q(c.r);
         }
     }
 
@@ -209,7 +209,7 @@ namespace perlin {
                 n /= len;
             const float lit = std::min(
                 1.0f, (std::max(0.0f, glm::dot(n, l0)) + std::max(0.0f, glm::dot(n, l1))) * 0.6f + 0.4f);
-            return packLit ? 0xFFFFFFFFu : PackColor(light * lit);
+            return packLit ? 0xFFFFFFFFu : PackColor(light * lit, worldPass ? worldOpacity : 1.0f);
         };
         const auto buildMesh = [&](const uint32_t* groupColors) {
             std::vector<UiVertex> vertices;
@@ -331,7 +331,7 @@ namespace perlin {
         }
         const UiLayer layer = !worldPass ? UiLayer::Hand : dollClip ? dollLayer : UiLayer::World;
         renderer->UiSubmit(layer, draw);
-        if (glint) {
+        if (glint && (!worldPass || worldOpacity >= 1.0f)) {
             if (glintTexture == 0)
                 glintTexture = ui::CreateGlintTexture(*renderer, &glintWidth);
             if (glintTexture != 0) {
@@ -409,7 +409,7 @@ namespace perlin {
                 m = m * DisplayPose(model, groundDisplay, groundDisplay.ground, false);
             else
                 m = m * T(0.0f, display, 0.0f) * S(scale) * T(-0.5f, -0.5f, -0.5f);
-            DrawItemModel(model, m, light, false);
+            DrawItemModel(model, m, light, item.enchanted);
             if (!solid)
                 base = base * T(0.0f, 0.0f, 0.09375f * kz);
         }
@@ -728,14 +728,15 @@ namespace perlin {
         const bool eating = isMain && eatTicks > 0 && ui::IsFood(item.name);
         // ItemRenderer.renderItemInFirstPerson: an item in use is drawn without the swing.
         const bool swordBlock = isMain && swordBlocking;
-        swing = drawing || eating || swordBlock ? 0.0f : std::clamp(swing, 0.0f, 1.0f);
+        const bool inUse = drawing || eating || swordBlock;
+        swing = inUse && !in.swingInUse ? 0.0f : std::clamp(swing, 0.0f, 1.0f);
         if (eating) {
             const auto pose = entity::classic::Eating(33.0f - static_cast<float>(eatTicks) - in.partial);
             m = m * T(0.0f, pose.bob, 0.0f) * T(pose.ease * 0.6f, -pose.ease * 0.5f, 0.0f) *
                 Ry(pose.ease * 90.0f) * Rx(pose.ease * 10.0f) * Rz(pose.ease * 30.0f);
         }
         const float sq = std::sqrt(swing);
-        if (!drawing && !eating)
+        if (!inUse)
             m = m * T(-std::sin(sq * kPi) * 0.4f, std::sin(sq * kPi * 2.0f) * 0.2f,
                       -std::sin(swing * kPi) * 0.2f);
         m = m * T(0.7f * 0.8f, -0.65f * 0.8f - equip * 0.6f, -0.9f * 0.8f);

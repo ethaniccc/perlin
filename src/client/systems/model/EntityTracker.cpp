@@ -182,6 +182,7 @@ namespace perlin::entity {
         e.mainHand = mainHand;
         e.mainHandAux = 0;
         e.mainHandCrossbow = {};
+        e.mainHandEnchanted = false;
         e.mainHandHeadTexture.clear();
         e.isSelf = rid == selfRuntime && rid != 0;
         ReviveLocked(e);
@@ -248,7 +249,7 @@ namespace perlin::entity {
     }
 
     void EntityTracker::AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count,
-                                int aux, uint32_t blockRuntimeId, bool enchanted, const std::string& headTexture) {
+                                int aux, uint32_t blockRuntimeId, bool enchanted, const std::string& headTexture, int64_t color) {
         std::lock_guard lock(mutex);
         Entity& e = PrepareSpawnLocked(rid, uid, "minecraft:item");
         e.runtimeId = rid;
@@ -262,6 +263,7 @@ namespace perlin::entity {
         e.itemAux = aux;
         e.itemBlock = blockRuntimeId;
         e.itemEnchanted = enchanted;
+        e.itemColor = color;
         e.scale = 1.0f;
         ++e.moveSerial;
         byUnique[uid] = rid;
@@ -548,7 +550,8 @@ namespace perlin::entity {
     }
 
     void EntityTracker::SetHeld(uint64_t rid, const std::string& item, int aux,
-                                const std::string& headTexture, CrossbowState crossbow) {
+                                const std::string& headTexture, CrossbowState crossbow, bool enchanted,
+                                int64_t color) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid)) {
             if (entity->mainHand != item)
@@ -556,12 +559,15 @@ namespace perlin::entity {
             entity->mainHand = item;
             entity->mainHandAux = aux;
             entity->mainHandCrossbow = crossbow;
+            entity->mainHandEnchanted = enchanted;
+            entity->mainHandColor = color;
             entity->mainHandHeadTexture = headTexture;
         }
     }
 
     void EntityTracker::SetOffHand(uint64_t rid, const std::string& item, int aux,
-                                   const std::string& headTexture, CrossbowState crossbow) {
+                                   const std::string& headTexture, CrossbowState crossbow, bool enchanted,
+                                   int64_t color) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid)) {
             if (entity->offHand != item)
@@ -569,6 +575,8 @@ namespace perlin::entity {
             entity->offHand = item;
             entity->offHandAux = aux;
             entity->offHandCrossbow = crossbow;
+            entity->offHandEnchanted = enchanted;
+            entity->offHandColor = color;
             entity->offHandHeadTexture = headTexture;
         }
     }

@@ -514,7 +514,7 @@ namespace perlin::entity {
         StyleFromMaterial(styles[1][1], "name_tag_text");
         for (const auto& item : order) {
             const Tag& tag = tags[item.index];
-            const float kScale = tag.javaEdition ? 0.026666667f : 0.025f;
+            const float kScale = (tag.javaEdition ? 0.026666667f : 0.025f) * tag.nearer;
             // Keep short labels in billboard space. Slot collisions only cause
             // a rebuild. Long server-provided strings use frame-local storage.
             auto& layout = tag.text.size() <= 256 && tag.badgeName.size() <= 128
@@ -650,7 +650,8 @@ namespace perlin::entity {
                 else
                     layout.text = tag.text;
             }
-            glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(tag.at.x, tag.at.y, tag.at.z));
+            const glm::dvec3 place = in.camera + (tag.at - in.camera) * static_cast<double>(tag.nearer);
+            glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(place));
             model[0] = glm::vec4(right * kScale, 0.0f);
             model[1] = glm::vec4(up * kScale, 0.0f);
             model[2] = glm::vec4(-forward * kScale, 0.0f);

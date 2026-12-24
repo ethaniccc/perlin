@@ -108,6 +108,8 @@ namespace perlin {
             bool bedrockAnimations = false;
             bool spinAttack = false;
             bool mainRigRendered = false;
+            // Minecraft 1.7 swings the arm also while it uses an item.
+            bool swingInUse = false;
             std::string_view equippedOffhand;
             float partial = 0;
             float yaw = 0, pitch = 0;
@@ -152,6 +154,9 @@ namespace perlin {
         }
         void SetWorldShadowOnly(bool on) {
             worldShadowOnly = on;
+        }
+        void SetWorldOpacity(float opacity) {
+            worldOpacity = opacity;
         }
         void SetPackLight(int blockLevel, int skyLevel) {
             packBlockLight = static_cast<int8_t>(blockLevel);
@@ -311,6 +316,7 @@ namespace perlin {
         bool worldPass = false;
         bool bedrockRendering = false;
         bool worldShadowOnly = false;
+        float worldOpacity = 1.0f;
         std::string currentItem;
         int8_t packBlockLight = -1, packSkyLight = -1;
         const char* packEntity = nullptr;

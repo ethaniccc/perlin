@@ -178,6 +178,9 @@ namespace perlin::entity {
             model = glm::scale(model, glm::vec3(scale / 16.0f) * v.axisScale);
             light = glm::vec3(1.0f);
         }
+        // Blue, so that a see-through copy is not taken for the player.
+        if (e.opacity < 1.0f)
+            light *= glm::vec3(0.62f, 0.86f, 1.0f);
         const float hurt = in.HurtTint(v.hurtTimer);
 
         // The common one-layer and already sorted models need no temporary
@@ -205,9 +208,10 @@ namespace perlin::entity {
                 style && !style->texture.empty() && &layer == layers.data() ? style->texture : layer.texture;
             float styledTint[4];
             const float* layerTint = layer.tint;
-            if (style) {
+            if (style || e.opacity < 1.0f) {
                 for (int i = 0; i < 4; ++i)
-                    styledTint[i] = layer.tint[i] * style->tint[i];
+                    styledTint[i] = layer.tint[i] * (style ? style->tint[i] : 1.0f);
+                styledTint[3] *= e.opacity;
                 layerTint = styledTint;
             }
             const bool packSplit = packLit && (layer.material.emissive == 1 || layer.material.emissive == 3);
@@ -508,6 +512,10 @@ namespace perlin::entity {
                 draw.blendSrc = layer.material.blendSrc;
                 draw.blendDst = layer.material.blendDst;
             }
+            if (e.opacity < 1.0f && draw.blend == 0)
+                draw.blend = 1;
+            if (depthOnlyPass)
+                draw.colorWrite = draw.alphaWrite = false;
             if (fpModel && PERLIN_ENV("PERLIN_FP_DEBUG"))
                 std::cout << "[fp] submit mesh=" << mesh << " tex=" << texture << " blend=" << draw.blend
                           << " cutoff=" << draw.alphaCutoff << " verts=" << vertices.size() << std::endl;
@@ -518,7 +526,7 @@ namespace perlin::entity {
             draw.shadowOnly = shadowOnlyPass;
             const UiLayer target = dollModel ? dollLayer : fpModel ? UiLayer::Hand : UiLayer::World;
             renderer->UiSubmit(target, draw);
-            if (layer.glint && !shadowOnlyPass) {
+            if (layer.glint && !shadowOnlyPass && e.opacity >= 1.0f) {
                 if (!armorGlintTexture)
                     armorGlintTexture = ui::CreateGlintTexture(*renderer);
                 if (armorGlintTexture) {
@@ -540,7 +548,7 @@ namespace perlin::entity {
                 renderer->UiSubmit(target, eyes);
             }
         }
-        if (itemRenderer && !e.spectator && !fpModel && (!dollModel || dollClip)) {
+        if (itemRenderer && !depthOnlyPass && !e.spectator && !fpModel && (!dollModel || dollClip)) {
             const bool leftMain = e.isSelf && in.ownLeftHanded;
             const bool nativeHeldPose = builtinPlayer && !e.javaEdition;
             const auto held = [&](const std::string& name, int aux, const std::string& headTexture,
@@ -555,6 +563,8 @@ namespace perlin::entity {
                 item.maxDamage = ui::MaxDurability(name);
                 const bool main = left == leftMain;
                 item.crossbow = main ? e.mainHandCrossbow : e.offHandCrossbow;
+                item.enchanted = main ? e.mainHandEnchanted : e.offHandEnchanted;
+                item.Dye(main ? e.mainHandColor : e.offHandColor);
                 const float useTicks = v.nativeItemUse.TicksFor(main);
                 float bowTicks = useTicks;
                 const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
@@ -663,6 +673,7 @@ namespace perlin::entity {
                                            in.bedrockAnimations, v.attackTime);
             };
             itemRenderer->SetWorldShadowOnly(shadowOnlyPass);
+            itemRenderer->SetWorldOpacity(e.opacity);
             itemRenderer->SetDollClip(dollModel ? dollClip : nullptr, dollLayer);
             itemRenderer->SetPackLight(levels.x, levels.y);
             itemRenderer->SetPackEntity(e.type.c_str());
@@ -675,6 +686,7 @@ namespace perlin::entity {
             itemRenderer->SetPackLight(-1, -1);
             itemRenderer->SetPackEntity(nullptr);
             itemRenderer->SetDollClip(nullptr);
+            itemRenderer->SetWorldOpacity(1.0f);
             itemRenderer->SetWorldShadowOnly(false);
         }
     }

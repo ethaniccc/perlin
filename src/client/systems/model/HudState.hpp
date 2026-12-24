@@ -2,6 +2,7 @@
 #include "client/systems/model/CrossbowState.hpp"
 #include "client/systems/model/DialFrames.hpp"
 #include "client/systems/model/EffectData.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -32,6 +33,11 @@ namespace perlin::ui {
         std::string headTexture;
         CrossbowState crossbow;
         std::optional<int64_t> mapId;
+        // rgb is -1 for an item without a colour of its own.
+        void Dye(int64_t rgb) {
+            hasColor = rgb >= 0;
+            color = static_cast<int32_t>(std::max<int64_t>(rgb, 0));
+        }
         bool Empty() const {
             return name.empty() || count <= 0;
         }

@@ -1,5 +1,6 @@
 #include "client/systems/model/BlockEntities.hpp"
 #include "network/java/JavaTextures.hpp"
+#include "util/SimClock.hpp"
 
 #include <algorithm>
 
@@ -119,7 +120,7 @@ namespace perlin {
     }
 
     void BlockEntityStore::SetLidOpen(int x, int y, int z, bool open) {
-        const auto now = std::chrono::steady_clock::now();
+        const auto now = SimClock::Now();
         std::lock_guard lock(mutex);
         Lid& lid = lids[Key(x, y, z)];
         if (lid.open == open && lid.at != std::chrono::steady_clock::time_point{})
@@ -134,7 +135,7 @@ namespace perlin {
         const auto it = lids.find(Key(x, y, z));
         if (it == lids.end())
             return 0.0f;
-        const float p = LidAt(it->second, std::chrono::steady_clock::now());
+        const float p = LidAt(it->second, SimClock::Now());
         return 1.0f - (1.0f - p) * (1.0f - p) * (1.0f - p);
     }
 
@@ -144,7 +145,7 @@ namespace perlin {
         std::scoped_lock lock(mutex, other.mutex);
         entities = std::move(other.entities);
         other.entities.clear();
-        lids = std::move(other.lids);
+        // Only a replay takes over a world, and it plays the lids again from its start.
         other.lids.clear();
     }
 

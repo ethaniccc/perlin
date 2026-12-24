@@ -6,6 +6,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/features/replay/ReplayHost.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "client/systems/camera/Camera.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
@@ -38,6 +39,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -125,7 +127,7 @@ namespace perlin::replay {
                        : options.guiScale;
         }
         bool HidesHud() const {
-            return replayCtl.Playing() && replayUi.hideHud;
+            return replayCtl.Playing() && replayUi.hideHud && !TheViewer().hud;
         }
         bool ShowsPlayers() const {
             return replayUi.showPlayers;
@@ -160,6 +162,7 @@ namespace perlin::replay {
         void ExportPostRender();
         void ExportOverlay(ui::Hud& hud, int fbW, int fbH);
         void FramebufferSizeEffective(int& w, int& h);
+        void SetViewerOption(std::string_view name, double value);
 
     private:
         using Clock = std::chrono::steady_clock;

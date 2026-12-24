@@ -1,5 +1,6 @@
 #include "client/ui/GuiViewport.hpp"
 #include "client/application/PerlinInternal.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "util/Log.hpp"
 
 namespace perlin {
@@ -30,7 +31,9 @@ namespace perlin {
         replayScreen.update = [this](Frame& f) {
             if (!replayCtl.Playing() || !f.live || !f.live->IsReplay())
                 return Claim::None;
-            if (replayStudio.Exporting())
+            if (replay::TheViewer().on)
+                inventory.Update(f);
+            else if (replayStudio.Exporting())
                 replayStudio.ExportOverlay(f.hud, f.fbW, f.fbH);
             else
                 replayStudio.UpdateScreen(f.hud, f.live, f.fbW, f.fbH);

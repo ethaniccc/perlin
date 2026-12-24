@@ -1,4 +1,5 @@
 #include "client/features/worldview/ViewEnvironment.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "client/systems/multiplayer/SessionPolicy.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "util/Log.hpp"
@@ -178,8 +179,11 @@ namespace perlin::worldview {
     }
 
     void ViewEnvironment::UpdateThirdPersonDistance(GameSession* live, float dt) {
-        constexpr float desired = 4.0f;
-        if (camera.mode == PerspectiveMode::FirstPerson) {
+        replay::Viewer& viewer = replay::TheViewer();
+        const bool behind = viewer.on && live && viewer.view.behind > 0;
+        viewer.stood = 0;
+        const float desired = behind ? static_cast<float>(viewer.view.behind) : 4.0f;
+        if (camera.mode == PerspectiveMode::FirstPerson && !behind) {
             camera.thirdPersonDistance = -1.0f;
             camera.avoidanceVelocity = 0.0f;
             return;
@@ -189,7 +193,7 @@ namespace perlin::worldview {
             const LevelCollision col(live->NetLevel(), &levelRenderer->Blocks());
             const glm::vec3 pivot(camera.x, camera.y, camera.z);
             const glm::vec3 dir =
-                camera.mode == PerspectiveMode::ThirdPersonBack ? -camera.Direction() : camera.Direction();
+                camera.mode == PerspectiveMode::ThirdPersonFront ? camera.Direction() : -camera.Direction();
             const glm::vec3 wanted = pivot + dir * desired;
             const float nearClip = camera.nearPlane;
             float best = std::numeric_limits<float>::max();
@@ -201,6 +205,16 @@ namespace perlin::worldview {
                     best = std::min(std::max(nearClip, glm::length(pivot - *hit) - nearClip), best);
             }
             target = desired < best ? desired : std::max(best, 0.0f);
+        }
+        if (behind) {
+            const glm::vec3 back = camera.Direction() * target;
+            camera.x -= back.x;
+            camera.y -= back.y;
+            camera.z -= back.z;
+            viewer.stood = target;
+            // A page that gives no camera for the next frame leaves this one where it is.
+            viewer.view.behind = 0;
+            return;
         }
         camera.thirdPersonDistance = target;
         camera.avoidanceVelocity = 0.0f;

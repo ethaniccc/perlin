@@ -6,6 +6,7 @@
 #include "client/screen/screens/inventory/InventoryView.hpp"
 #include "client/systems/input/InputManager.hpp"
 #include "client/systems/multiplayer/GameSession.hpp"
+#include <array>
 #include <chrono>
 #include <set>
 #include <string>
@@ -54,6 +55,10 @@ namespace perlin::screen {
 
     private:
         void UpdateInventory(ui::Hud& hud, GameSession* live, int fbW, int fbH);
+        // The screen of the watched player of the replay viewer, which only shows it.
+        void ShowWatched(ui::Hud& hud, int fbW, int fbH);
+        // What it was drawn for: the count of the viewer's HUD, and the size.
+        std::array<int, 3> drawnFor{-1, 0, 0};
         void UpdateCreative(ui::Hud& hud, GameSession* live, int fbW, int fbH);
         void UpdateJavaCreative(ui::Hud& hud, GameSession& live, int fbW, int fbH);
         bool JavaCreativeKey(GameSession& live, const InputManager::Typed& t);

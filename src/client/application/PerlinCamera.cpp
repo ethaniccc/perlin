@@ -1,6 +1,7 @@
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "client/application/PerlinFrame.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "client/features/worldview/SleepingBed.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
@@ -17,6 +18,7 @@
 #include <cmath>
 #include "util/Platform.hpp"
 #include <functional>
+#include <utility>
 #include <ctime>
 #include <vector>
 #include <thread>
@@ -314,7 +316,16 @@ namespace perlin {
                 const float javaYaw = camera.yaw - 90.0f;
                 return static_cast<float>(std::atan2(source.dz, source.dx) * 57.29577951308232) - javaYaw;
             };
-            if (hurts != lastHurtCount) {
+            replay::Viewer& viewer = replay::TheViewer();
+            if (viewer.TakeTiltEnd())
+                damage = DamageEffect();
+            for (int i = std::exchange(viewer.unseenTicks, 0); i > 0; --i)
+                damage.Tick();
+            if (viewer.TakeHurt()) {
+                damage.Hurt(bearing());
+                for (int i = std::exchange(viewer.hurtTicks, 0); i > 0; --i)
+                    damage.Tick();
+            } else if (hurts != lastHurtCount) {
                 lastHurtCount = hurts;
                 lastHurtSerial = source.serial;
                 damage.Hurt(bearing());

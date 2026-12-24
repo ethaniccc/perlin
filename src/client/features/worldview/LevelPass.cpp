@@ -1,4 +1,5 @@
 #include "client/features/worldview/LevelPass.hpp"
+#include "client/features/replay/Viewer.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
@@ -138,7 +139,9 @@ namespace perlin::worldview {
             HandRenderer::FrameIn handFrame;
             handFrame.javaEdition = live && live->IsJava();
             handFrame.bedrockAnimations = options.bedrockAnimations;
-            handFrame.equippedOffhand = hudState.offhand.name;
+            const replay::Viewer& viewer = replay::TheViewer();
+            handFrame.equippedOffhand = viewer.on ? viewer.player.offHand : hudState.offhand.name;
+            handFrame.swingInUse = viewer.swingInUse;
             if (live && !handFrame.javaEdition && handFrame.bedrockAnimations) {
                 handFrame.map = [this, live](int64_t id) -> HandRenderer::FrameIn::MapPaper {
                     auto map = live->Map(id);
@@ -186,8 +189,9 @@ namespace perlin::worldview {
                 handSkin = &liveHandSkin;
 
                 if (replayCtl.Playing()) {
+                    const std::string& watched = viewer.on ? viewer.player.name : replayCtl.Meta().playerName;
                     for (const auto& tp : session->ServerUi().PlayerList()) {
-                        if (!tp.skin || tp.skin->skinRgba.empty() || tp.name != replayCtl.Meta().playerName)
+                        if (!tp.skin || tp.skin->skinRgba.empty() || tp.name != watched)
                             continue;
                         if (replayHandSerial != tp.skin->serial) {
                             replayHandSerial = tp.skin->serial;

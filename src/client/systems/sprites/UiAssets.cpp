@@ -411,23 +411,49 @@ namespace perlin::ui {
         return i18n::Lang::Get().Tr(key);
     }
 
+    namespace {
+        // The name that the game's texts and textures have for a potion, by its aux value, or null for an unknown one.
+        const char* PotionName(int aux) {
+            static constexpr const char* kNames[] = {
+                "emptyPotion", "mundane", "mundane", "thick", "awkward",
+                "nightVision", "nightVision", "invisibility", "invisibility", "jump",
+                "jump", "jump", "fireResistance", "fireResistance", "moveSpeed",
+                "moveSpeed", "moveSpeed", "moveSlowdown", "moveSlowdown", "waterBreathing",
+                "waterBreathing", "heal", "heal", "harm", "harm",
+                "poison", "poison", "poison", "regeneration", "regeneration",
+                "regeneration", "damageBoost", "damageBoost", "damageBoost", "weakness",
+                "weakness", "wither", "turtleMaster", "turtleMaster", "turtleMaster",
+                "slowFalling", "slowFalling", "moveSlowdown", "windCharged", "weaving",
+                "oozing", "infested"};
+            return aux >= 0 && aux < static_cast<int>(std::size(kNames)) ? kNames[aux] : nullptr;
+        }
+
+        // The texture of a potion or of a tipped arrow, or nothing for another item. The game's list of these textures has another order than the aux values.
+        std::string PotionTexture(const std::string& name, int aux) {
+            const bool arrow = name == "arrow";
+            if (!arrow && name != "potion" && name != "splash_potion" && name != "lingering_potion")
+                return {};
+            const char* found = PotionName(arrow ? aux - 1 : aux);
+            const std::string potion = found ? found : "emptyPotion";
+            const bool plain = potion == "emptyPotion" || potion == "mundane" || potion == "thick" || potion == "awkward";
+            if (arrow) {
+                static const std::unordered_map<std::string_view, const char*> kArrows = {
+                    {"nightVision", "nightvision"}, {"jump", "leaping"}, {"fireResistance", "fireres"}, {"moveSpeed", "swift"}, {"moveSlowdown", "slow"},
+                    {"waterBreathing", "waterbreathing"}, {"heal", "healing"}, {"regeneration", "regen"}, {"damageBoost", "strength"}, {"turtleMaster", "turtlemaster"}, {"slowFalling", "slowfalling"}};
+                const auto other = kArrows.find(potion);
+                return plain ? std::string{} : "tipped_arrow_" + (other == kArrows.end() ? potion : std::string(other->second));
+            }
+            const std::string bottle = name == "potion" ? "potion_bottle" : name == "splash_potion" ? "potion_bottle_splash" : "potion_bottle_lingering";
+            return plain ? bottle + (name == "potion" ? "_drinkable" : "") : bottle + "_" + (potion == "slowFalling" ? "slowFall" : potion);
+        }
+    }
+
     std::string UiAssets::ItemName(const std::string& identifier, int aux) {
         const std::string name = std::string(str::StripAnyNamespace(identifier));
         const bool splash = name == "splash_potion", linger = name == "lingering_potion";
         if (name == "potion" || splash || linger) {
-            static const char* kBase[] = {
-                "emptyPotion",    "mundane",     "mundane",        "thick",          "awkward",
-                "nightVision",    "nightVision", "invisibility",   "invisibility",   "jump",
-                "jump",           "jump",        "fireResistance", "fireResistance", "moveSpeed",
-                "moveSpeed",      "moveSpeed",   "moveSlowdown",   "moveSlowdown",   "waterBreathing",
-                "waterBreathing", "heal",        "heal",           "harm",           "harm",
-                "poison",         "poison",      "poison",         "regeneration",   "regeneration",
-                "regeneration",   "damageBoost", "damageBoost",    "damageBoost",    "weakness",
-                "weakness",       "wither",      "turtleMaster",   "turtleMaster",   "turtleMaster",
-                "slowFalling",    "slowFalling", "moveSlowdown",   "windCharged",    "weaving",
-                "oozing",         "infested"};
-            if (aux >= 0 && aux < static_cast<int>(sizeof(kBase) / sizeof(kBase[0]))) {
-                std::string key = std::string("potion.") + kBase[aux];
+            if (const char* base = PotionName(aux)) {
+                std::string key = std::string("potion.") + base;
                 if (aux == 2)
                     key += ".extended";
                 key += splash ? ".splash.name" : linger ? ".linger.name" : ".name";
@@ -550,6 +576,8 @@ namespace perlin::ui {
                 }
             }
         }
+        if (std::string potion = PotionTexture(name, aux); !potion.empty())
+            candidates.push_back(std::move(potion));
         candidates.push_back(name);
         const auto replaceWord = [&](const std::string& from, const std::string& to) {
             std::string s;

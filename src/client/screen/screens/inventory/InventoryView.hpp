@@ -55,7 +55,7 @@ namespace perlin::ui {
     };
 
     inline bool SupportsCraftingBook(const InventoryView& view) {
-        return SupportsCraftingBook(view.horse, view.chestRows, view.furnace);
+        return view.javaKind < 0 && SupportsCraftingBook(view.horse, view.chestRows, view.furnace);
     }
     inline bool CraftingBookOpen(const InventoryView& view) {
         return SupportsCraftingBook(view) && view.bookOpen;
@@ -93,4 +93,6 @@ namespace perlin::ui {
     void AddInventoryCursor(SceneBuilder& builder, const InventoryView& view);
     void AddInventoryTooltip(SceneBuilder& builder, const InventoryView& view, int guiW, int guiH);
     int InventoryAddrFromId(const std::string& id);
+    // Puts the mouse on the slot that hoveredId names.
+    void PointAtHovered(InventoryView& view, int guiW, int guiH);
 }

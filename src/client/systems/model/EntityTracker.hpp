@@ -255,6 +255,8 @@ namespace perlin::entity {
         }
         bool crawling = false;
         float scale = 1.0f;
+        // Below 1 for a see-through copy, which has no shadow and no name.
+        float opacity = 1.0f;
 
         // Metadata may update one dimension independently. Negative means absent.
         float boxWidth = -1.0f, boxHeight = -1.0f;
@@ -330,6 +332,7 @@ namespace perlin::entity {
         int itemCount = 0, itemAux = 0;
         uint32_t itemBlock = 0;
         bool itemEnchanted = false;
+        int64_t itemColor = -1;
         double born = -1.0;
         int64_t targetUid = 0;
         int64_t ownerUid = 0;
@@ -343,6 +346,8 @@ namespace perlin::entity {
         std::string mainHandHeadTexture, offHandHeadTexture;
         int mainHandAux = 0, offHandAux = 0;
         CrossbowState mainHandCrossbow, offHandCrossbow;
+        bool mainHandEnchanted = false, offHandEnchanted = false;
+        int64_t mainHandColor = -1, offHandColor = -1;
         std::string armor[4];
         bool armorEnchanted[4] = {};
         // Dye colour (0xRRGGBB) of each armour piece, -1 when it has none (leather then takes its
@@ -418,7 +423,7 @@ namespace perlin::entity {
                        float yaw, float headYaw, uint64_t flags, float scale, int variant, int markVariant,
                        int color, bool javaEdition = false);
         void AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count, int aux,
-                     uint32_t blockRuntimeId, bool enchanted, const std::string& headTexture = {});
+                     uint32_t blockRuntimeId, bool enchanted, const std::string& headTexture = {}, int64_t color = -1);
         void Remove(int64_t uid);
         void RemoveRuntime(uint64_t rid);
         bool UpsertLocalActor(uint64_t rid, const LocalActor& actor);
@@ -473,9 +478,10 @@ namespace perlin::entity {
         void SetOwner(uint64_t rid, int64_t ownerUid);
         void SetTarget(uint64_t rid, int64_t targetUid);
         void SetHeld(uint64_t rid, const std::string& item, int aux = 0, const std::string& headTexture = {},
-                     CrossbowState crossbow = {});
+                     CrossbowState crossbow = {}, bool enchanted = false, int64_t color = -1);
         void SetOffHand(uint64_t rid, const std::string& item, int aux = 0,
-                        const std::string& headTexture = {}, CrossbowState crossbow = {});
+                        const std::string& headTexture = {}, CrossbowState crossbow = {},
+                        bool enchanted = false, int64_t color = -1);
         void SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color = -1,
                       bool enchanted = false);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid,

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <future>
@@ -52,7 +53,10 @@ namespace perlin::particle {
         bool Has(const std::string& identifier) const;
 
         bool Spawn(const std::string& identifier, const glm::dvec3& at,
-                   const std::string& molangVariables = {}, const std::string& preScript = {});
+                   const std::string& molangVariables = {}, const std::string& preScript = {},
+                   uint64_t actor = 0, const glm::dvec3& offset = glm::dvec3(0.0));
+        // Moves the emitters that belong to an entity along with it.
+        void Follow(const std::function<bool(uint64_t actor, glm::dvec3& feet)>& place);
         bool SpawnBedrockEvent(int event, const glm::dvec3& at, int data);
         void Update(float dt, const DataWorld& world);
         enum class Output { Append, Replace };
@@ -73,8 +77,15 @@ namespace perlin::particle {
             std::vector<ExprPtr> nodes;
         };
 
+        // A stop has one color, or an expression for each part of it.
+        struct Stop {
+            float at = 0;
+            glm::vec4 color{1.0f};
+            std::array<ExprPtr, 4> parts;
+        };
         struct Gradient {
-            std::vector<std::pair<float, glm::vec4>> stops;
+            std::vector<Stop> stops;
+            bool scripted = false;
         };
 
         struct Def {
@@ -136,6 +147,9 @@ namespace perlin::particle {
         struct Emitter {
             const Def* def = nullptr;
             glm::dvec3 origin{0.0};
+            // The entity that it belongs to, or 0, and where the emitter is from the feet of it.
+            uint64_t actor = 0;
+            glm::dvec3 offset{0.0};
             double age = 0;
             double lifetime = 0;
             double spawnDebt = 0;
