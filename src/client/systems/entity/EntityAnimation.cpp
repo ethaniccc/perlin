@@ -145,6 +145,12 @@ namespace perlin::entity {
             v.hurtSerial = e.hurtSerial;
             v.swingSerial = e.swingSerial;
             v.remotePlayerSwing = {};
+            // A replay starts the swing and the walk again after a jump in time, so a moment looks the same however it was reached.
+            if (in.replay) {
+                v.attackTime = v.hurtTimer = 0.0f;
+                v.limbSpd = v.limbSpdPrev = v.limbPos = v.limbPosPrev = 0.0f;
+                v.limbAcc = 0.0;
+            }
             v.glideTime = 0.0f;
             v.glideVelocity = glm::vec3(0);
             v.elytra = {};
