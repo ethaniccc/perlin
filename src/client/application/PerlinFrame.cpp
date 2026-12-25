@@ -402,11 +402,12 @@ namespace perlin {
         {
             frame::ProfileScope p(frame::Profiler::Input);
             UpdateLook(f);
-            TrackDamage();
         }
         {
             frame::ProfileScope p(frame::Profiler::Session);
             UpdateSession(f);
+            // After the session, whose tick the tilt of the view belongs to.
+            TrackDamage();
             UpdateDiscord();
         }
         {
